@@ -1,0 +1,36 @@
+# Canon firmware and anything derived from it: never commit (copyrighted)
+/local/
+*.BIN
+ROM*.MD5
+RESCUE.LOG
+*.pkl
+
+# build outputs / upstream checkout
+/build/
+/ml/work/
+*.mo
+*.o
+*.elf
+*.qcow2
+*.img
+*.raw
+autoexec.bin
+cr2hdr/cr2hdr
+
+# photos and personal data
+*.CR2
+*.cr2
+*.DNG
+*.dng
+bootsector-*.bin
+*.LOG
+*.log
+
+# misc
+__pycache__/
+*.pyc
+*.zip
+*.tgz
+*.tar.gz
+.DS_Store
+Thumbs.db

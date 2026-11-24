@@ -1,0 +1,237 @@
+diff --git a/modules/dual_iso/dual_iso.c b/modules/dual_iso/dual_iso.c
+index 9e07136..07e0421 100644
+--- a/modules/dual_iso/dual_iso.c
++++ b/modules/dual_iso/dual_iso.c
+@@ -77,6 +77,25 @@ static CONFIG_INT("dual_iso.iso", dual_iso_alternate_iso, 3);
+ static CONFIG_INT("dual_iso.alt", dual_iso_every_other, 0);
+ static CONFIG_INT("dual_iso.prefix", dual_iso_file_prefix, 0);
+ 
++/* ---- 2000D diagnostics (experimental port) ---- */
++static CONFIG_INT("dual_iso.diag_log", diso_diag_log, 0);     /* log to ML/LOGS/DISO.LOG */
++static int diso_diag_icache = 0;   /* always plain data writes on 2000D */
++static int diso_log_lines = 0;
++static int is_2000d_diag(void);
++
++static void diso_log_str(const char *msg)
++{
++    if (!is_2000d_diag() || !diso_diag_log) return;
++    if (diso_log_lines >= 400) return;          /* don't fill the card */
++    diso_log_lines++;
++    char buf[200];
++    int n = snprintf(buf, sizeof(buf), "%08d %s\n", get_ms_clock(), msg);
++    if (n > (int)sizeof(buf) - 1) n = sizeof(buf) - 1;
++    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/DISO.LOG");
++    if (f) { FIO_WriteFile(f, buf, n); FIO_CloseFile(f); }
++}
++#define DLOG(...) do { char _dl[160]; snprintf(_dl, sizeof(_dl), __VA_ARGS__); diso_log_str(_dl); } while (0)
++
+ extern WEAK_FUNC(ret_0) int raw_lv_is_enabled();
+ extern WEAK_FUNC(ret_0) int get_dxo_dynamic_range();
+ extern WEAK_FUNC(ret_0) int is_play_or_qr_mode();
+@@ -109,6 +128,8 @@ static int is_650d = 0;
+ static int is_700d = 0;
+ static int is_eosm = 0;
+ static int is_1100d = 0;
++static int is_2000d = 0;
++static int is_2000d_diag(void) { return is_2000d; }
+ 
+ static uint32_t FRAME_CMOS_ISO_START = 0;
+ static uint32_t FRAME_CMOS_ISO_COUNT = 0;
+@@ -526,6 +547,18 @@ static int dual_iso_enable(uint32_t start_addr, int size, int count, uint32_t* b
+             // get the CMOS bits from our target ISO
+             cmos_bits = backup[COERCE(get_alternate_iso_index(), 0, count-1)] & cmos_bits_mask;
+ 
++            if (is_2000d && dual_iso_alternate_iso < 0)
++            {
++                /* 2000D: relative recovery ISO is applied per table entry, i.e. relative to
++                 * whatever ISO Canon picks for the shot - works with Auto ISO and doesn't
++                 * depend on ML knowing the current ISO.  Positive offsets stop at ISO 1600
++                 * (index 4); above that the sensor gains no more dynamic range. */
++                int delta = dual_iso_alternate_iso < -6 ? dual_iso_alternate_iso + 6 : dual_iso_alternate_iso + 7;
++                int tgt = i + delta;
++                if (delta > 0) tgt = MIN(tgt, MAX(i, 4));
++                cmos_bits = backup[COERCE(tgt, 0, count-1)] & cmos_bits_mask;
++            }
++
+             if (is_5d2) // enable the dual ISO flag
+                 cmos_bits |= 1 << (CMOS_FLAG_BITS + CMOS_ISO_BITS + CMOS_ISO_BITS);
+ 
+@@ -555,9 +588,12 @@ static int dual_iso_enable(uint32_t start_addr, int size, int count, uint32_t* b
+                 .new_value = patch_value,
+                 .size = 4,
+                 .description = "dual_iso: CMOS[0] gains",
+-                .is_instruction = 1
++                .is_instruction = is_2000d ? 0 : 1  /* 2000D: table is in uncached RAM; the I-cache sync path crashes this cam */
+             };
+-            apply_patches(&patch, 1);
++            int perr = apply_patches(&patch, 1);
++            if (is_2000d)
++                DLOG("  patch[%d] @%x %04x -> %04x err=%d", i, (int)(start_addr + i * size),
++                     (int)(backup[i] & 0xFFFF), (int)(patch_value & 0xFFFF), perr);
+         }
+ 
+         if (is_7d) /* commit the changes on master */
+@@ -596,7 +632,12 @@ static int dual_iso_disable(uint32_t start_addr, int size, int count, uint32_t*
+     else
+     {
+         for (int i = 0; i < count; i++)
+-            unpatch_memory(start_addr + i * size);
++        {
++            int uerr = unpatch_memory(start_addr + i * size);
++            if (is_2000d)
++                DLOG("  unpatch[%d] @%x now=%04x err=%d", i, (int)(start_addr + i * size),
++                     (int)*(volatile uint16_t *)(start_addr + i * size), uerr);
++        }
+     }
+     
+     if (is_7d) /* commit the changes on master */
+@@ -619,8 +660,34 @@ static int enabled_lv = 0;
+ static int enabled_ph = 0;
+ 
+ /* thread safe */
++static uint16_t diso_seen[20];
++static int diso_seen_valid = 0;
++
++/* read the photo CMOS table and log any change we didn't make */
++static void diso_watch(const char *why)
++{
++    if (!is_2000d || !PHOTO_CMOS_ISO_START) return;
++    uint16_t v[20];
++    int n = PHOTO_CMOS_ISO_COUNT;
++    int changed = 0;
++    for (int i = 0; i < n; i++)
++    {
++        v[i] = *(volatile uint16_t *)(PHOTO_CMOS_ISO_START + i * PHOTO_CMOS_ISO_SIZE);
++        if (diso_seen_valid && v[i] != diso_seen[i]) changed = 1;
++    }
++    if (changed || !diso_seen_valid)
++    {
++        DLOG("table[%s] js=%d ph=%d: %04x %04x %04x %04x %04x %04x %04x", why, lens_info.job_state, enabled_ph,
++             v[0], v[1], v[2], v[3], v[4], v[5], v[6]);
++    }
++    for (int i = 0; i < n; i++) diso_seen[i] = v[i];
++    diso_seen_valid = 1;
++}
++
+ static unsigned int dual_iso_refresh(unsigned int ctx)
+ {
++    diso_watch("poll");
++
+     if (!job_state_ready_to_take_pic())
+         return 0;
+ 
+@@ -651,6 +718,11 @@ static unsigned int dual_iso_refresh(unsigned int ctx)
+             + get_shooting_card()->file_number * dual_iso_every_other + lens_info.raw_iso * 1234;
+     int setting_changed = (sig != prev_sig);
+     prev_sig = sig;
++
++    if (setting_changed && is_2000d)
++        DLOG("refresh ctx=%d mode=%d raw_iso=%d iso_an=%d raw_ph=%d hdr=%d alt=%d lv=%d en_ph=%d",
++             ctx, shooting_mode, lens_info.raw_iso, lens_info.iso_analog_raw, raw_ph,
++             dual_iso_hdr, dual_iso_alternate_iso, lvi, enabled_ph);
+     
+     if (enabled_lv && setting_changed)
+     {
+@@ -660,16 +732,21 @@ static unsigned int dual_iso_refresh(unsigned int ctx)
+     
+     if (enabled_ph && setting_changed)
+     {
++        if (is_2000d) DLOG("disable PH");
+         dual_iso_disable(PHOTO_CMOS_ISO_START, PHOTO_CMOS_ISO_SIZE, PHOTO_CMOS_ISO_COUNT, backup_ph);
+         enabled_ph = 0;
++        if (is_2000d) { DLOG("disable PH done"); diso_watch("after-disable"); }
+     }
+ 
+     if (dual_iso_hdr && raw_ph && !enabled_ph && PHOTO_CMOS_ISO_START
+         && ((get_shooting_card()->file_number % 2) || !dual_iso_every_other))
+     {
+         enabled_ph = 1;
++        if (is_2000d) DLOG("enable PH (icache=%d)", diso_diag_icache);
+         int err = dual_iso_enable(PHOTO_CMOS_ISO_START, PHOTO_CMOS_ISO_SIZE, PHOTO_CMOS_ISO_COUNT, backup_ph);
++        if (is_2000d) DLOG("enable PH done err=%d", err);
+         if (err) { NotifyBox(10000, "ISOless PH err(%d)", err); enabled_ph = 0; }
++        if (is_2000d) diso_watch("after-enable");
+     }
+     
+     if (dual_iso_hdr && raw_mv && !enabled_lv && FRAME_CMOS_ISO_START)
+@@ -758,8 +835,8 @@ int dual_iso_set_alternate_iso(int iso)
+ 
+ static unsigned int dual_iso_playback_fix(unsigned int ctx)
+ {
+-    if (is_7d || is_1100d)
+-        return 0; /* seems to cause problems, figure out why */
++    if (is_7d || is_1100d || is_2000d)
++        return 0; /* seems to cause problems, figure out why (2000D: untested, skip) */
+     
+     if (!dual_iso_hdr) return 0;
+     if (!is_play_or_qr_mode()) return 0;
+@@ -866,7 +943,7 @@ static MENU_UPDATE_FUNC(dual_iso_check)
+     if (!iso2)
+         MENU_SET_WARNING(MENU_WARN_ADVICE, "Auto ISO => cannot estimate dynamic range.");
+     
+-    if (!iso2 && iso1 < 0)
++    if (!iso2 && dual_iso_alternate_iso < 0 && !is_2000d)
+         MENU_SET_WARNING(MENU_WARN_NOT_WORKING, "Auto ISO => cannot use relative alternate ISO.");
+     
+     if (iso1 == iso2)
+@@ -995,6 +1072,12 @@ static struct menu_entry dual_iso_menu[] =
+                 .help  = "Change file prefix for dual ISO photos (e.g. DUAL0001.CR2).",
+                 .help2 = "Will not sync properly in burst mode or when taking pics quickly."
+             },
++            {
++                .name = "2000D: debug log",
++                .priv = &diso_diag_log,
++                .max = 1,
++                .help = "Log every Dual ISO step to ML/LOGS/DISO.LOG (2000D port test).",
++            },
+             MENU_EOL,
+         },
+     },
+@@ -1619,6 +1702,41 @@ static unsigned int dual_iso_init()
+         CMOS_EXPECTED_FLAG = 0;
+     }
+ 
++    else if (is_camera("2000D", "1.3.0"))
++    {
++        is_2000d = 1;
++        /*
++         * EXPERIMENTAL, untested on a real camera.
++         * Photo-mode CMOS lists live in a ROM block that the firmware DMA-copies
++         * at boot (0xF8D80000 -> 0x40584200, len 0x76104); this table is at
++         * ROM 0xF8D81286 -> RAM 0x40585486. 9 halfwords per ISO, 0xFFFF terminated:
++         *   100   0x0000 1024 6e48 ffff ...
++         *   200   0x0009
++         *   400   0x0012
++         *   800   0x001b
++         *   1600  0x0024
++         *   3200  0x002d
++         *   6400  0x0036
++         * Register 0, two 3-bit ISO fields at bits 0 and 3, no flag bits.
++         */
++        PHOTO_CMOS_ISO_START = 0x40585486; // CMOS register 0000 - for photo mode, ISO 100
++        PHOTO_CMOS_ISO_COUNT =          7; // from ISO 100 to 6400
++        PHOTO_CMOS_ISO_SIZE  =         18; // distance between ISO 100 and ISO 200 addresses, in bytes
++
++        CMOS_ISO_BITS = 3;
++        CMOS_FLAG_BITS = 0;
++        CMOS_EXPECTED_FLAG = 0;
++
++        DLOG("---- dual_iso 2000D diag boot; hdr=%d alt=%d icache=%d ----", dual_iso_hdr, dual_iso_alternate_iso, diso_diag_icache);
++        for (int i = 0; i < (int)PHOTO_CMOS_ISO_COUNT; i++)
++        {
++            volatile uint16_t *r = (volatile uint16_t *)(PHOTO_CMOS_ISO_START + i * PHOTO_CMOS_ISO_SIZE);
++            volatile uint16_t *m = (volatile uint16_t *)(0xF8D81286 + i * PHOTO_CMOS_ISO_SIZE);
++            DLOG("row%d ram %04x %04x %04x %04x | rom %04x %04x %04x %04x", i,
++                 r[0], r[1], r[2], r[3], m[0], m[1], m[2], m[3]);
++        }
++    }
++
+     if (FRAME_CMOS_ISO_START || PHOTO_CMOS_ISO_START)
+     {
+         menu_add("Expo", dual_iso_menu, COUNT(dual_iso_menu));
+@@ -1654,4 +1772,5 @@ MODULE_CONFIGS_START()
+     MODULE_CONFIG(dual_iso_alternate_iso)
+     MODULE_CONFIG(dual_iso_every_other)
+     MODULE_CONFIG(dual_iso_file_prefix)
++    MODULE_CONFIG(diso_diag_log)
+ MODULE_CONFIGS_END()

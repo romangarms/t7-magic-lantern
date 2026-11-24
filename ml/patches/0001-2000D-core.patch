@@ -1,0 +1,100 @@
+diff --git a/src/edmac-memcpy.c b/src/edmac-memcpy.c
+index 9771d9d..096fec6 100644
+--- a/src/edmac-memcpy.c
++++ b/src/edmac-memcpy.c
+@@ -51,7 +51,7 @@ uint32_t edmac_write_chan = 0x06;
+ #elif defined(CONFIG_1100D)
+ uint32_t edmac_read_chan = 0x19;
+ uint32_t edmac_write_chan = 0x04;
+-#elif defined(CONFIG_1300D)
++#elif (defined(CONFIG_1300D) || defined(CONFIG_2000D))
+ uint32_t edmac_read_chan = 0x19;
+ uint32_t edmac_write_chan = 0x04;
+ #else
+diff --git a/src/fps-engio.c b/src/fps-engio.c
+index 9c5ab45..a8c9a9c 100755
+--- a/src/fps-engio.c
++++ b/src/fps-engio.c
+@@ -396,7 +396,7 @@ static void fps_read_current_timer_values();
+     #define SENSOR_TIMING_TABLE MEM(0xce98)
+     #define SENSOR_TIMING_TABLE_SIZE 350
+     #define VIDEO_PARAMETERS_SRC_3 0x70C0C
+-#elif defined(CONFIG_1300D)
++#elif (defined(CONFIG_1300D) || defined(CONFIG_2000D))
+     #define TG_FREQ_BASE 28800000
+     #undef FPS_TIMER_A_MIN
+     #define FPS_TIMER_A_MIN (ZOOM ? 734 : MV1080 ? 546 : 576)
+diff --git a/src/fw-signature.h b/src/fw-signature.h
+index 3be5731..5133107 100755
+--- a/src/fw-signature.h
++++ b/src/fw-signature.h
+@@ -9,6 +9,7 @@
+ #define SIG_100D_101 0x3b82b55e // from FF0C0000
+ #define SIG_1100D_105 0x46de7624 // from FF010000
+ #define SIG_1300D_110 0x3d8461b5 // from FE0C0000
++#define SIG_2000D_130 0x9f9fe4b3 // from FE0C0000
+ #define SIG_200D_101 0xf72c729a // from E0040000
+ //#define SIG_500D_110 0x4c0e5a7e // from FF010000
+ #define SIG_500D_111 0x44f49aef // from FF010000
+diff --git a/src/raw.c b/src/raw.c
+index a7796d0..497e121 100755
+--- a/src/raw.c
++++ b/src/raw.c
+@@ -158,7 +158,7 @@ static volatile struct edmac_mmio *raw_lv_edmac = (struct edmac_mmio *)RAW_LV_ED
+  * and http://a1ex.bitbucket.org/ML/states/ for state diagrams.
+  */
+ 
+-#if defined(CONFIG_5D2) || defined(CONFIG_50D) || defined(CONFIG_60D) || defined(CONFIG_550D) || defined(CONFIG_500D) || defined(CONFIG_600D) || defined(CONFIG_1100D) || defined(CONFIG_7D) || defined(CONFIG_1300D)
++#if defined(CONFIG_5D2) || defined(CONFIG_50D) || defined(CONFIG_60D) || defined(CONFIG_550D) || defined(CONFIG_500D) || defined(CONFIG_600D) || defined(CONFIG_1100D) || defined(CONFIG_7D) || (defined(CONFIG_1300D) || defined(CONFIG_2000D))
+ #define RAW_PHOTO_EDMAC 0xc0f04208
+ #endif
+ 
+@@ -310,7 +310,7 @@ static int get_default_white_level()
+      -903, 10000,     2016, 10000,    6728, 10000
+ #endif
+ 
+-#ifdef CONFIG_1300D
++#if defined(CONFIG_1300D) || defined(CONFIG_2000D)
+     #define CAM_COLORMATRIX1                       \
+      6939, 10000,      -1016, 10000,    -886, 10000, \
+     -4428, 10000,    12473, 10000,    2177, 10000, \
+@@ -577,7 +577,7 @@ static int dynamic_ranges[] = {1146, 1139, 1116, 1061, 980, 898, 806, 728};
+ static int dynamic_ranges[] = {1099, 1098, 1082, 1025, 965, 877, 784}; // No ISO 12800 available
+ #endif
+ 
+-#ifdef CONFIG_1300D
++#if defined(CONFIG_1300D) || defined(CONFIG_2000D)
+ static int dynamic_ranges[] = {1112, 1080, 1038, 984, 917, 834, 733, 655};
+ #endif
+ 
+@@ -1002,7 +1002,7 @@ int raw_update_params_work()
+         skip_left = zoom ? 72 : 68;
+         #endif
+ 
+-        #ifdef CONFIG_1300D
++        #if defined(CONFIG_1300D) || defined(CONFIG_2000D)
+         skip_top    = 28;
+         skip_left   = zoom ? 0 : 154;
+         skip_right  = zoom ? 0 : 4;
+@@ -1147,7 +1147,7 @@ int raw_update_params_work()
+         height--;
+         #endif
+ 
+-        #if defined(CONFIG_550D) || defined(CONFIG_60D) || defined(CONFIG_600D) || defined(CONFIG_1300D)
++        #if defined(CONFIG_550D) || defined(CONFIG_60D) || defined(CONFIG_600D) || (defined(CONFIG_1300D) || defined(CONFIG_2000D))
+         skip_left = 142;
+         skip_top = 52;
+         #endif
+diff --git a/src/tasks.h b/src/tasks.h
+index 65edb58..ea4ed8e 100644
+--- a/src/tasks.h
++++ b/src/tasks.h
+@@ -26,7 +26,7 @@
+ 
+ #include "dryos.h"
+ 
+-#if defined(CONFIG_DIGIC_678X) || defined(CONFIG_1300D)
++#if defined(CONFIG_DIGIC_678X) || defined(CONFIG_1300D) || defined(CONFIG_2000D)
+ // Originally we thought this was split based on Digic version,
+ // more likely it is DryOS version based, and modern D45 cams
+ // have this API too.

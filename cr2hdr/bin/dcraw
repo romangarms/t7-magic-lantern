@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""Minimal dcraw stand-in for cr2hdr, backed by LibRaw (rawpy).
+
+cr2hdr only runs two dcraw commands:
+  dcraw -v -i -t 0 FILE   -> needs "Full size: W x H" and "Output size: w x h"
+  dcraw -4 -E -c -t 0 FILE -> 16-bit big-endian PGM of the whole sensor (incl. masked borders)
+LibRaw knows the EOS 2000D / Rebel T7; the decades-old dcraw in Ubuntu may not.
+"""
+import sys
+
+def main(argv):
+    args = [a for a in argv[1:]]
+    files = [a for i, a in enumerate(args) if not a.startswith('-') and not (i > 0 and args[i-1] == '-t')]
+    if not files:
+        sys.stderr.write("dcraw shim: no input file\n"); return 1
+    import rawpy, numpy as np
+    path = files[-1]
+    try:
+        r = rawpy.imread(path)
+    except Exception as e:
+        sys.stderr.write("dcraw shim: cannot decode %s: %s\n" % (path, e)); return 1
+    s = r.sizes
+    if '-i' in args:
+        print("Filename: %s" % path)
+        print("Full size: %d x %d" % (s.raw_width, s.raw_height))
+        # dcraw's active area runs from the margins to the right/bottom edge
+        print("Output size: %d x %d" % (s.raw_width - s.left_margin, s.raw_height - s.top_margin))
+        return 0
+    if '-E' in args and '-c' in args:
+        img = np.ascontiguousarray(r.raw_image, dtype='>u2')
+        h, w = img.shape
+        out = sys.stdout.buffer
+        out.write(b"P5\n%d %d\n65535\n" % (w, h))
+        out.write(img.tobytes())
+        out.flush()
+        return 0
+    sys.stderr.write("dcraw shim: unsupported options %r\n" % args); return 1
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))

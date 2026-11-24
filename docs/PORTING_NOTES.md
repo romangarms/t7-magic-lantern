@@ -1,0 +1,121 @@
+# 2000D (Rebel T7) fw 1.3.0 port notes
+
+## Status (2026-11-24)
+
+**ML runs on a real T7 (fw 1.3.0).** It boots from the card, its menu works, modules load, and Dual ISO produces real dual-ISO CR2s that cr2hdr merges.
+
+Booting on hardware works like it did in qemu-eos (menu screenshot in `images/ml-menu-2000D-qemu.png`):
+- It hooks Canon's startup (cstart / init_task) and reserves 512 KB at 0xC80000, as on the 1300D.
+- It replaces GuiMainTask and passes events through to Canon, so the Canon menu still works.
+- Its own tasks start, it draws on the screen with Canon's fonts, and the ML menu opens with the trash key.
+
+### Known issues
+- **ML doesn't know the current ISO.** `lens_info.raw_iso` reads 0 even with a fixed ISO, so ML's ISO displays and Dual ISO's DR estimate are wrong. Dual ISO itself doesn't need it (see below). Suspect the PROP_ISO handler or `prop_register_slave` (a "likely" stub).
+- **No crash logs on hardware.** Freezes and reboots don't write `CRASH*.LOG`. The crash and assert handlers have never been confirmed on the camera.
+- **Raw video, silent pictures and other large-buffer features are off.** SRM buffers are disabled (`CONFIG_MEMORY_SRM_NOT_WORKING`), and raw is deliberately left alone because of reports of 1300D raw problems.
+- **`prop_request_change` is disabled** (`CONFIG_PROP_REQUEST_CHANGE` undefined), so ML can't change Canon settings yet. That blocks features like restoring AEB at startup.
+- **About 60 stubs are "likely" rather than verified**, and some `consts.h` values are still the 1300D's.
+
+### Fixed in `consts.h` / `state-object.h` (checked in code and at runtime)
+
+| Value | 2000D | How it was found |
+|---|---|---|
+| HIJACK_* (cstart) | 1300D + 0x10 | init_task literal 0xFE0C3B30 |
+| HIJACK_CACHE_HACK_BSS_END_ADDR | 0xFE0C1B74 | `MOV R1, #0xD00000` |
+| DRYOS_ASSERT_HANDLER | 0x35890 | read by DebugAssert |
+| GMT_FUNCTABLE | 0xFE8728E4 | 7-entry table copied by gui_main_task |
+| CURRENT_GUI_MODE | 0x364C4 | GUIMode struct 0x3647C + 0x48; changes 0 -> 2 when the menu opens |
+| BFNT_* | 0xFF23EACC / 0xFF241A08 / 0xFF244944 | CanonGothic font header at 0xFF23EAA8 |
+| DISPLAY_STATEOBJ | 0x318BC | points to "DisplayState" at runtime |
+| EVF_STATE | 0x37890 | points to "EvfState" at runtime |
+| MOVREC_STATE | 0x386B0 | points to "MovRecState" at runtime |
+| SSS_STATE | commented out | no SSSState on the 2000D |
+
+
+### Dual ISO (`modules/dual_iso`, patch `0002`)
+
+Status: **works on the camera.** The test CR2s show alternating line pairs about 15.9× (4 stops) apart for 100/1600, and cr2hdr reports a 4.05 EV ISO difference and about 13.8 EV of dynamic range.
+
+- **The table:** at startup the firmware DMA-copies ROM `0xF8D80000` to RAM `0x40584200`. The photo-mode CMOS lists are at ROM `0xF8D81286`, which lands at RAM `0x40585486`. Each ISO has 9 halfwords, ending in 0xFFFF. Register 0 holds two 3-bit ISO fields, at bits 0 and 3, with no flag bits. Values for ISO 100–6400: 0x00, 0x09, 0x12, 0x1B, 0x24, 0x2D, 0x36.
+- **Confirmed on hardware:** a logging build polled the table about 20 times a second while shooting and switching modes. Nothing changed it except ML; it doesn't move at runtime.
+- **Module settings:** `PHOTO_CMOS_ISO_START = 0x40585486`, `SIZE = 18`, `COUNT = 7`, `CMOS_ISO_BITS = 3`, `CMOS_FLAG_BITS = 0`.
+- **Cache-flush crash:** patching the table as an "instruction" (`is_instruction = 1`, which runs `_sync_locked_caches` and flushes the I-cache) froze or rebooted the camera when it switched modes or took a picture. QEMU skips all of that cache code, which is why the emulator never showed it. The table is in uncached RAM (0x4xxxxxxx), so the 2000D now patches it as plain data. Logging was the only change in the run that didn't crash.
+- **Relative recovery ISO works with Auto ISO.** With a relative setting (e.g. +3 EV), each table entry gets its own recovery ISO, set relative to that entry's ISO and capped at 1600. So it works whatever ISO Canon picks, and it doesn't depend on ML knowing the current ISO. The cap is provisional; dark-frame measurements are pending.
+- **Debug log:** Dual ISO submenu → "2000D: debug log" writes every step to `ML/LOGS/DISO.LOG`, up to 400 lines per boot.
+- **Not done:** no LiveView (FRAME_*) table, so no dual ISO preview or movie. The playback fix is skipped, as on the 1100D.
+- **Module build:** modules need `docutils` for `rst2html`.
+
+### cr2hdr (patch `0003`)
+- Adds the 2000D / Rebel T7 / Kiss X90 color matrix to `dcraw-bridge.c`, from LibRaw.
+- **64-bit host fix:** `chdk-dng.c` stored pointers in a 32-bit field. Upstream builds with `-m32`; this makes native 64-bit builds work. `compiler.h` skips the camera-only struct size checks when `CR2HDR_HOST64` is defined.
+- **dcraw replacement:** `cr2hdr/bin/dcraw` stands in for dcraw, using LibRaw via rawpy. The dcraw in Ubuntu may not know the T7.
+
+### Other files
+
+- `ml/patches/0001-2000D-core.patch` adds the 2000D to the ML sources: firmware signature `SIG_2000D_130 = 0x9f9fe4b3`, and a 1300D-style DIGIC 4+ code path wherever the source has `#ifdef CONFIG_1300D`.
+- **Contributing upstream:** Magic Lantern's `LLM_POLICY.md` asks you to tell them which parts of a contribution were made with an LLM. It also says they won't accept large amounts of LLM-generated code. Most of this port is addresses and facts about the firmware, but the matching scripts and these notes were written by Claude, so say so if you submit any of it.
+
+
+The starting point is `platform/1300D.110` from magiclantern_simplified. The T7 is the same DIGIC 4+ platform as the 1300D, and its firmware turns out to be laid out almost identically.
+
+## Firmware layout (all checked against ROM1.BIN)
+
+| | 2000D 1.3.0 |
+|---|---|
+| firmware_entry | `0xFE0C0000` (same as 1300D) |
+| Boot stub (CPU starts at `0xFFFF0000`) | ROM1 offset `0x10000` |
+| DryOS kernel in RAM | copied from `0xFEA1D4FC` to `0x1900`–`0x4E110`; bss zeroed to `0x844A8` |
+| cstart | `0xFE0C3A34` (1300D: `0xFE0C3A24`) |
+| Model ID | `0x432` (from RESCUE.LOG) |
+
+The DryOS kernel in RAM matches the 1300D at the function level. Every 1300D kernel stub (task_create, msleep, semaphores, message queues, recursive locks, bzero32, create_init_task) lands on a function start at the same address, so the kernel code stubs are kept as-is.
+
+The kernel's *data* has moved slightly, though. `dm_names` is +4 (0x31BF8), and `task_max` and `task_dispatch_hook` are +8 (0x358F0, 0x3592C). The IRQ hooks, `current_interrupt` and `current_task` haven't moved. Each of these was checked in the code that uses it, so don't assume 1300D kernel data addresses carry over.
+
+Code in ROM has shifted, by a different amount in each region:
+
+| 1300D range | Shift |
+|---|---|
+| `FE0CC4BC`–`FE0D48B4` | +0x28 |
+| `FE105F7C`–`FE10FA70` | +0x2C |
+| `FE11ABF0`–`FE1234E0` | +0x9B0 |
+| `FE1244E0`–`FE12BBC8` | +0x9CC |
+| `FE14EF88`–`FE15511C` | −0x1058 |
+| `FE2817F0`–`FE2A53D0` | −0x4B8 |
+| `FE2BC8A4`–`FE2C6C04` | +0x20 |
+| `FE3F0A44`–`FE443964` | +0x684 (weaker) |
+| `FE482FE0`–`FE49C300` | +0xAB8 (weaker) |
+
+## How stubs were matched
+
+There's no 1300D ROM to compare against, so `tools/match2.py` works like this:
+
+1. For each 1300D ROM stub, it tries every shift from −0x3000 to +0x9000 and keeps the ones that land exactly on a function start (a `push` right after a return or branch).
+2. It picks the shift that the most neighbouring stubs, up to 4 on each side, also land on.
+
+A single stub landing on a function start by chance is common. Five or more neighbours sharing the same shift almost never happens by chance.
+
+## Confidence levels in stubs.S
+
+- **VERIFIED (69):** independent evidence beyond the shift: a string the function references, an eventproc that calls it, how many times it's called, reading the code itself, or the function printing its own name in the QEMU debug log (`run5.log`, booted with `-d debugmsg`). This includes the startup, debug-message, memory, FIO open/create/read/close, malloc/free, DMA-memory, GUI, EDMAC, engio and resource-lock stubs, plus the kernel stubs.
+- **likely (60):** five or more neighbouring stubs share the same shift.
+- **TODO (49):** weak or no match, the `*_end` markers, and firmware data addresses. Data such as `bmp_vram_info`, `LCD_Palette` and `dm_names` moved because the main firmware's bss is laid out differently. These are commented out.
+
+## Next steps
+
+1. **Dark frames:** shoot one lens-cap frame at each ISO from 100 to 6400. They give the read noise at each ISO, which sets the Dual ISO recovery cap, and a dynamic-range table for the 2000D so ML can show its DR estimate.
+2. **ISO tracking:** find out why `lens_info.raw_iso` stays 0. Check the PROP_ISO handler and `prop_register_slave`.
+3. **Auto-convert pipeline:** watch for new CR2s, run cr2hdr, and drop the DNGs into a Lightroom auto-import folder.
+4. **Verify the "likely" stubs** with QEMU `-d debugmsg`: if a stub's function prints its own name in the log, that confirms it. Also finish the rest of `consts.h`.
+5. **`SRM_FreeMemoryResourceFor1stJob`:** find the correct address, which SRM buffers need.
+6. **Restore AEB at startup:** needs `_prop_request_change` (0xFE10BE40, likely) verified, then `CONFIG_PROP_REQUEST_CHANGE` enabled with care.
+
+## Tools
+
+Run these from `tools/` (at the repo root). By default they read `../local/rom-dump-fw130/ROM1.BIN`; set `T7_ROM` to use a different path.
+
+- `rom.py`: maps addresses, disassembles (capstone), finds string xrefs and callers.
+- `evp.py`: recovers eventproc names and the functions they point to.
+- `match2.py`, then `gen_stubs.py`: redo the matching and rewrite stubs.S. Both need `ML_1300D_STUBS` pointing at the 1300D stubs.S; it defaults to `~/eos/magiclantern_simplified/...`.
+
+Needs `pip install capstone numpy`.

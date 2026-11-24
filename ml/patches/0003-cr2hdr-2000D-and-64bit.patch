@@ -1,0 +1,53 @@
+diff --git a/modules/dual_iso/dcraw-bridge.c b/modules/dual_iso/dcraw-bridge.c
+index dc9cec7..6966da6 100644
+--- a/modules/dual_iso/dcraw-bridge.c
++++ b/modules/dual_iso/dcraw-bridge.c
+@@ -44,6 +44,15 @@ const struct {
+         { 6719,-994,-925,-4408,12426,2211,-887,2129,6051 } },
+     { "EOS 70D", 0, 0x3bc7,
+         { 7034,-804,-1014,-4420,12564,2058,-851,1994,5758 } },	
++    /* 2000D / Rebel T7 / Kiss X90: matrix from LibRaw 0.21 (rawpy), white 16383 */
++    { "EOS 2000D", 0, 0,
++        { 8300,-2110,-1120,-4917,12694,2482,-938,2141,5666 } },
++    { "EOS Rebel T7", 0, 0,
++        { 8300,-2110,-1120,-4917,12694,2482,-938,2141,5666 } },
++    { "EOS REBEL T7", 0, 0,
++        { 8300,-2110,-1120,-4917,12694,2482,-938,2141,5666 } },
++    { "EOS Kiss X90", 0, 0,
++        { 8300,-2110,-1120,-4917,12694,2482,-938,2141,5666 } },
+     { "EOS 100D", 0, 0x350f,
+         { 6602,-841,-939,-4472,12458,2247,-975,2039,6148 } },
+     { "EOS 300D", 0, 0xfa0,
+diff --git a/src/chdk-dng.c b/src/chdk-dng.c
+index dd889af..4132e99 100644
+--- a/src/chdk-dng.c
++++ b/src/chdk-dng.c
+@@ -172,7 +172,7 @@ void dng_set_thumbnail_size(int32_t width, int32_t height)
+     dng_th_height = height;
+ }
+ 
+-struct dir_entry{uint16_t tag; uint16_t type; uint32_t count; unsigned int offset;};
++struct dir_entry{uint16_t tag; uint16_t type; uint32_t count; uintptr_t offset;}; /* uintptr_t: holds pointers, needed for 64-bit hosts */
+ 
+ #define T_BYTE      1
+ #define T_ASCII     2
+diff --git a/src/compiler.h b/src/compiler.h
+index b178edb..a5c9ac4 100644
+--- a/src/compiler.h
++++ b/src/compiler.h
+@@ -31,11 +31,15 @@
+ 
+ 
+ /** Compile time failure if a structure is not sized correctly */
++#ifdef CR2HDR_HOST64
++#define SIZE_CHECK_STRUCT( struct_name, size )
++#else
+ #define SIZE_CHECK_STRUCT( struct_name, size ) \
+         static uint8_t __attribute__((unused)) \
+         __size_check_##struct_name[ \
+                 sizeof( struct struct_name ) == size ? 0 : -1 \
+         ]
++#endif
+ 
+ /** Packed structures */
+ #define PACKED __attribute__((packed))

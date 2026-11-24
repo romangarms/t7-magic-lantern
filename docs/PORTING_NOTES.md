@@ -40,7 +40,7 @@ Status: **works on the camera.** The test CR2s show alternating line pairs about
 - **Confirmed on hardware:** a logging build polled the table about 20 times a second while shooting and switching modes. Nothing changed it except ML; it doesn't move at runtime.
 - **Module settings:** `PHOTO_CMOS_ISO_START = 0x40585486`, `SIZE = 18`, `COUNT = 7`, `CMOS_ISO_BITS = 3`, `CMOS_FLAG_BITS = 0`.
 - **Cache-flush crash:** patching the table as an "instruction" (`is_instruction = 1`, which runs `_sync_locked_caches` and flushes the I-cache) froze or rebooted the camera when it switched modes or took a picture. QEMU skips all of that cache code, which is why the emulator never showed it. The table is in uncached RAM (0x4xxxxxxx), so the 2000D now patches it as plain data. Logging was the only change in the run that didn't crash.
-- **Relative recovery ISO works with Auto ISO.** With a relative setting (e.g. +3 EV), each table entry gets its own recovery ISO, set relative to that entry's ISO and capped at 1600. So it works whatever ISO Canon picks, and it doesn't depend on ML knowing the current ISO. The cap is provisional; dark-frame measurements are pending.
+- **Relative recovery ISO works with Auto ISO.** With a relative setting (e.g. +3 EV), each table entry gets its own recovery ISO, set relative to that entry's ISO and capped at 1600. So it works whatever ISO Canon picks, and it doesn't depend on ML knowing the current ISO. Dark frames confirm the cap: from 1600 up, a higher recovery ISO gains little (see `DARK_FRAMES.md`).
 - **Debug log:** Dual ISO submenu → "2000D: debug log" writes every step to `ML/LOGS/DISO.LOG`, up to 400 lines per boot.
 - **Not done:** no LiveView (FRAME_*) table, so no dual ISO preview or movie. The playback fix is skipped, as on the 1100D.
 - **Module build:** modules need `docutils` for `rst2html`.
@@ -103,7 +103,7 @@ A single stub landing on a function start by chance is common. Five or more neig
 
 ## Next steps
 
-1. **Dark frames:** shoot one lens-cap frame at each ISO from 100 to 6400. They give the read noise at each ISO, which sets the Dual ISO recovery cap, and a dynamic-range table for the 2000D so ML can show its DR estimate.
+1. **Done: dark frames.** See `DARK_FRAMES.md`. The recovery cap of 1600 is confirmed, and there are DR values for ML's table. Next, wire those values into the DR estimate, which also needs ISO tracking fixed.
 2. **ISO tracking:** find out why `lens_info.raw_iso` stays 0. Check the PROP_ISO handler and `prop_register_slave`.
 3. **Auto-convert pipeline:** watch for new CR2s, run cr2hdr, and drop the DNGs into a Lightroom auto-import folder.
 4. **Verify the "likely" stubs** with QEMU `-d debugmsg`: if a stub's function prints its own name in the log, that confirms it. Also finish the rest of `consts.h`.

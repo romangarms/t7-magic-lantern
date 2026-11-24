@@ -20,5 +20,6 @@ Files that aren't dual ISO are reported and skipped.
 
 ## What's different from upstream cr2hdr
 - **T7 color matrix** (patch `0003`). Without it, cr2hdr falls back to the 5D Mark III matrix.
+- **Correct colors on the T7.** Its sensor data starts with a G/B row. Upstream cr2hdr always tagged DNGs as RGGB, which made T7 conversions magenta.
 - **Native 64-bit build.** Upstream needs `-m32`; this version doesn't.
 - **`bin/dcraw`** is a small Python stand-in for dcraw, using LibRaw. cr2hdr only calls dcraw twice: once for the sensor size, once for a 16-bit PGM of the raw data.

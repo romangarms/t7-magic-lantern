@@ -33,7 +33,7 @@ If the camera locks up, pull the battery. It isn't harmed: take the card out and
 2. Canon: image quality **RAW**.
 3. ML menu → **Expo** → **Dual ISO ON**, and pick the recovery ISO:
    - **Fixed ISO** (e.g. 100) with an absolute recovery ISO (e.g. 1600).
-   - **Auto ISO** with a relative recovery ISO (e.g. +3 EV). The recovery ISO follows whatever ISO Canon picks, capped at 1600; when Canon picks ISO 1600 or higher, you get a normal photo. −1 EV of exposure compensation protects the highlights.
+   - **Auto ISO** with a relative recovery ISO (e.g. +3 EV). The recovery ISO follows whatever ISO Canon picks, capped at 1600. When Canon picks ISO 800 or higher (dim light), you get a normal photo, because Dual ISO would only add about 0.35 EV there. −1 EV of exposure compensation protects the highlights.
 4. Convert the CR2s with [cr2hdr](../cr2hdr/README.md).
 
 ## Undo

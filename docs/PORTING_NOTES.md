@@ -40,7 +40,7 @@ Status: **works on the camera.** The test CR2s show alternating line pairs about
 - **Confirmed on hardware:** a logging build polled the table about 20 times a second while shooting and switching modes. Nothing changed it except ML; it doesn't move at runtime.
 - **Module settings:** `PHOTO_CMOS_ISO_START = 0x40585486`, `SIZE = 18`, `COUNT = 7`, `CMOS_ISO_BITS = 3`, `CMOS_FLAG_BITS = 0`.
 - **Cache-flush crash:** patching the table as an "instruction" (`is_instruction = 1`, which runs `_sync_locked_caches` and flushes the I-cache) froze or rebooted the camera when it switched modes or took a picture. QEMU skips all of that cache code, which is why the emulator never showed it. The table is in uncached RAM (0x4xxxxxxx), so the 2000D now patches it as plain data. Logging was the only change in the run that didn't crash.
-- **Relative recovery ISO works with Auto ISO.** With a relative setting (e.g. +3 EV), each table entry gets its own recovery ISO, set relative to that entry's ISO and capped at 1600. So it works whatever ISO Canon picks, and it doesn't depend on ML knowing the current ISO. Dark frames confirm the cap: from 1600 up, a higher recovery ISO gains little (see `DARK_FRAMES.md`).
+- **Relative recovery ISO works with Auto ISO.** With a relative setting (e.g. +3 EV), each table entry gets its own recovery ISO, set relative to that entry's ISO and capped at 1600. If Canon picks ISO 800 or higher, Dual ISO is skipped and you get a normal photo: from a base of 800 the best possible gain is about 0.35 EV, which isn't worth the aliasing. So it works whatever ISO Canon picks, and it doesn't depend on ML knowing the current ISO. Dark frames confirm the cap: from 1600 up, a higher recovery ISO gains little (see `DARK_FRAMES.md`).
 - **Debug log:** Dual ISO submenu → "2000D: debug log" writes every step to `ML/LOGS/DISO.LOG`, up to 400 lines per boot.
 - **Not done:** no LiveView (FRAME_*) table, so no dual ISO preview or movie. The playback fix is skipped, as on the 1100D.
 - **Module build:** modules need `docutils` for `rst2html`.
@@ -48,6 +48,7 @@ Status: **works on the camera.** The test CR2s show alternating line pairs about
 ### cr2hdr (patch `0003`)
 - Adds the 2000D / Rebel T7 / Kiss X90 color matrix to `dcraw-bridge.c`, from LibRaw.
 - **64-bit host fix:** `chdk-dng.c` stored pointers in a 32-bit field. Upstream builds with `-m32`; this makes native 64-bit builds work. `compiler.h` skips the camera-only struct size checks when `CR2HDR_HOST64` is defined.
+- **Bayer order fix (GBRG):** the T7's active area starts on a G/B row. cr2hdr detected this and handled it while processing, but always tagged the DNG as RGGB, which turned every DNG magenta. It now writes the order it detected (`cfa_is_rggb`).
 - **dcraw replacement:** `cr2hdr/bin/dcraw` stands in for dcraw, using LibRaw via rawpy. The dcraw in Ubuntu may not know the T7.
 
 ### Other files

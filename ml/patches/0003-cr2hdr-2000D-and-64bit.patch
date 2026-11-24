@@ -1,3 +1,32 @@
+diff --git a/modules/dual_iso/cr2hdr.c b/modules/dual_iso/cr2hdr.c
+index 2b48e0e..32ae20b 100644
+--- a/modules/dual_iso/cr2hdr.c
++++ b/modules/dual_iso/cr2hdr.c
+@@ -456,6 +456,7 @@ struct raw_info raw_info = {
+ 
+ static int hdr_check();
+ static int hdr_interpolate();
++static int cfa_is_rggb = 1; /* set by hdr_interpolate; GBRG sensors (e.g. 2000D) need the DNG tag changed */
+ static int black_subtract(int left_margin, int top_margin);
+ static int black_subtract_simple(int left_margin, int top_margin);
+ static void white_detect(int* white_dark, int* white_bright);
+@@ -812,6 +813,8 @@ int main(int argc, char** argv)
+                 }
+ 
+                 printf("Output file     : %s %s\n", out_filename, is_file(out_filename) ? "(already exists, overwriting)" : "");
++                /* CFAPattern bytes (R=0 G=1 B=2), read little-endian: RGGB = 0,1,1,2; GBRG = 1,2,0,1 */
++                raw_info.cfa_pattern = cfa_is_rggb ? 0x02010100 : 0x01000201;
+                 save_dng(out_filename);
+ 
+                 copy_tags_from_source(filename, out_filename);
+@@ -2011,6 +2014,7 @@ static int hdr_interpolate()
+ 
+     /* RGGB or GBRG? */
+     int rggb = identify_rggb_or_gbrg();
++    cfa_is_rggb = rggb;
+     
+     if (!rggb) /* this code assumes RGGB, so we need to skip one line */
+     {
 diff --git a/modules/dual_iso/dcraw-bridge.c b/modules/dual_iso/dcraw-bridge.c
 index dc9cec7..6966da6 100644
 --- a/modules/dual_iso/dcraw-bridge.c

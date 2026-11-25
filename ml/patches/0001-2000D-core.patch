@@ -36,6 +36,34 @@ index 3be5731..5133107 100755
  #define SIG_200D_101 0xf72c729a // from E0040000
  //#define SIG_500D_110 0x4c0e5a7e // from FF010000
  #define SIG_500D_111 0x44f49aef // from FF010000
+diff --git a/src/histogram.c b/src/histogram.c
+index 54a69ac..b2afcbe 100644
+--- a/src/histogram.c
++++ b/src/histogram.c
+@@ -57,11 +57,19 @@ void FAST hist_build_raw()
+      * 12 stops below that: first bin (0)
+      * raw_to_ev returns 0 at white level or above,
+      * and negative floating point values below */
+-    char r2ev[16384];
+-    for (int i = 0; i < 16384; i++)
++    /* cached: 16384 soft-float raw_to_ev() calls are slow on cameras without an FPU,
++     * and the table only depends on the black and white levels */
++    static char r2ev[16384];
++    static int r2ev_black = -1, r2ev_white = -1;
++    if (r2ev_black != raw_info.black_level || r2ev_white != raw_info.white_level)
+     {
+-        r2ev[i] = COERCE((raw_to_ev(i) + 12) * (HIST_WIDTH-1) / 12, 0, HIST_WIDTH-1);
+-        qprintf("[HIST] RAW %d => %d (white=%d)\n", i, r2ev[i], raw_info.white_level);
++        for (int i = 0; i < 16384; i++)
++        {
++            r2ev[i] = COERCE((raw_to_ev(i) + 12) * (HIST_WIDTH-1) / 12, 0, HIST_WIDTH-1);
++            qprintf("[HIST] RAW %d => %d (white=%d)\n", i, r2ev[i], raw_info.white_level);
++        }
++        r2ev_black = raw_info.black_level;
++        r2ev_white = raw_info.white_level;
+     }
+ 
+     for (int i = os.y0; i < os.y_max; i += step)
 diff --git a/src/raw.c b/src/raw.c
 index a7796d0..2be1202 100755
 --- a/src/raw.c
@@ -179,7 +207,7 @@ index 65edb58..ea4ed8e 100644
  // more likely it is DryOS version based, and modern D45 cams
  // have this API too.
 diff --git a/src/zebra.c b/src/zebra.c
-index 31fd932..85d3d93 100644
+index 31fd932..b4d1432 100644
 --- a/src/zebra.c
 +++ b/src/zebra.c
 @@ -530,6 +530,11 @@ static inline void waveform_add_pixel(int x, int Y)
@@ -204,3 +232,47 @@ index 31fd932..85d3d93 100644
      #ifdef FEATURE_VECTORSCOPE
      int vectorscope_draw = vectorscope_should_draw();
      
+@@ -3625,9 +3633,17 @@ int zebra_should_run()
+ 
+ #ifdef FEATURE_OVERLAYS_IN_PLAYBACK_MODE
+ static int overlays_playback_running = 0;
++#ifdef CONFIG_2000D
++extern void t7_diag_log(const char *fmt, int a, int b);
++#define T7_TIMING(what) t7_diag_log("%08d overlays: " what " (gui_state %d)\n", get_ms_clock(), gui_state)
++#else
++#define T7_TIMING(what)
++#endif
++
+ static void draw_overlays_playback()
+ {
+     overlays_playback_running = 1;
++    T7_TIMING("task start");
+ 
+     if (!PLAY_OR_QR_MODE)
+     {
+@@ -3649,6 +3665,7 @@ static void draw_overlays_playback()
+         return;
+     }
+     if (QR_MODE) msleep(300);
++    T7_TIMING("waits done");
+ 
+     get_yuv422_vram(); // just to refresh VRAM params
+ 
+@@ -3680,7 +3697,9 @@ BMP_LOCK(
+         spotmeter_step();
+     #endif
+ 
++    T7_TIMING("drawing histogram");
+     draw_histogram_and_waveform(1);
++    T7_TIMING("histogram drawn");
+ 
+     #ifdef FEATURE_FALSE_COLOR
+     if (falsecolor_draw) 
+@@ -3700,6 +3719,7 @@ BMP_LOCK(
+     sync_caches(); // to avoid display artifacts
+ 
+     info_led_off();
++    T7_TIMING("all overlays done");
+     overlays_playback_running = 0;
+ }
+ #endif

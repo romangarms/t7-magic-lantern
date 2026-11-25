@@ -92,4 +92,15 @@ static void plog_task()
     }
 }
 TASK_CREATE("plog_task", plog_task, 0, 0x1e, 0x1000);
+
+/* timing probes from other ML tasks (not PropMgr): append one line to ML/LOGS/TIMING.LOG */
+void t7_diag_log(const char *fmt, int a, int b)
+{
+    static int lines = 0;
+    if (lines++ > 300) return;
+    char buf[160];
+    int n = snprintf(buf, sizeof(buf), fmt, a, b);
+    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/TIMING.LOG");
+    if (f) { FIO_WriteFile(f, buf, n); FIO_CloseFile(f); }
+}
 #endif

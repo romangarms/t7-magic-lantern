@@ -45,6 +45,17 @@ Status: **works on the camera.** The test CR2s show alternating line pairs about
 - **Not done:** no LiveView (FRAME_*) table, so no dual ISO preview or movie. The playback fix is skipped, as on the 1100D.
 - **Module build:** modules need `docutils` for `rst2html`.
 
+### Raw photo access (stage 1 of Auto ETTR, branch `stage1-raw-review`)
+
+- **Photo raw buffer:** read from EDMAC channel 2 (`RAW_PHOTO_EDMAC` 0xC0F04208). Confirmed in ROM: the code that sets up `CCDWriteEDmacCompleteCBR` calls `RegisterEDmacCompleteCBR(2, cbr, 0)` at 0xFE3AB8D0, the same as the 5D2/600D family.
+- **Geometry, from the CR2s:**
+  - The sensor is 6096×4051, with the visible area at left 76 / top 36.
+  - The sensor starts on a G/B row, but ML reads even rows as R/G. So the buffer skips one line (as on the 500D/1100D), and skip_top is 36.
+- **Read-only:** this only reads hardware registers and the raw buffer. LiveView raw is off (`CONFIG_RAW_LIVEVIEW` and `CONFIG_EDMAC_RAW_SLURP` are commented out), because the LiveView raw buffer address is still a 1300D placeholder.
+- **Raw histogram:** `FEATURE_HISTOGRAM` + `FEATURE_RAW_HISTOGRAM`. On the 2000D the histogram is computed only in image review (`hist_build` returns otherwise), since the LiveView and playback YUV buffers aren't verified.
+- **Diagnostics:** `ML/LOGS/RAW.LOG` gets one entry per reviewed image, up to 200. Each entry records the EDMAC registers, raw_info geometry, black/white levels, the means of the four Bayer positions in a center block, and lens_info ISO/shutter/aperture, which also helps chase the ISO-tracking bug.
+- **Testing so far:** boots and runs in QEMU, with the menu showing "Histogram: RAW". QEMU can't capture photos, so the raw path itself needs the camera.
+
 ### cr2hdr (patch `0003`)
 - Adds the 2000D / Rebel T7 / Kiss X90 color matrix to `dcraw-bridge.c`, from LibRaw.
 - **64-bit host fix:** `chdk-dng.c` stored pointers in a 32-bit field. Upstream builds with `-m32`; this makes native 64-bit builds work. `compiler.h` skips the camera-only struct size checks when `CR2HDR_HOST64` is defined.

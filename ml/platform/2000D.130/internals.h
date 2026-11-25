@@ -131,7 +131,7 @@
 #define CONFIG_MENU_WITH_AV
 
 /** We have access to Raw data */
-#define CONFIG_RAW_LIVEVIEW
+// #define CONFIG_RAW_LIVEVIEW   // off on 2000D: LiveView raw buffer (DEFAULT_RAW_BUFFER) not found yet
 #define CONFIG_RAW_PHOTO
 
 /** Hide Canon bottom bar from DebugMsg hook */
@@ -146,7 +146,7 @@
 //~ #define CONFIG_LVAPP_HACK_RELOC
 
 /** this method bypasses Canon's lv_save_raw and slurps the raw data directly from connection #0 */
-#define CONFIG_EDMAC_RAW_SLURP
+// #define CONFIG_EDMAC_RAW_SLURP   // off on 2000D with CONFIG_RAW_LIVEVIEW (LiveView raw not ported)
 
 #define CONFIG_MALLOC_STRUCT_V2
 

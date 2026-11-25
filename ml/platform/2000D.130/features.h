@@ -28,3 +28,8 @@
 #undef CONFIG_AUTOBACKUP_ROM
 
 #undef CONFIG_PROP_REQUEST_CHANGE
+
+// Raw histogram in image review (photo raw buffer via EDMAC channel 2, read-only).
+// Groundwork for Auto ETTR. LiveView raw is off (see internals.h).
+#define FEATURE_HISTOGRAM
+#define FEATURE_RAW_HISTOGRAM

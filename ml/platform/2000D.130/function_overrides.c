@@ -22,8 +22,9 @@ int get_task_info_by_id(int unknown_flag, int task_id, void *task_attr)
 }
 #endif
 
-#ifndef CONFIG_INSTALLER
-/* ---- 2000D port diagnostics: property / GUI-state log (ML/LOGS/PROPS.LOG) ----
+#if !defined(CONFIG_INSTALLER) && defined(T7_DIAG)
+/* ---- 2000D port diagnostics (opt-in: build with T7_DIAG=1) ----
+ * property / GUI-state log (ML/LOGS/PROPS.LOG) and timing probes (ML/LOGS/TIMING.LOG)
  * Property handlers only record into RAM; a separate task writes to the card,
  * so Canon's PropMgr task never waits on file I/O. */
 #include <dryos.h>
@@ -119,4 +120,9 @@ static void t7_timing_flush()
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/TIMING.LOG");
     if (f) { FIO_WriteFile(f, out, n); FIO_CloseFile(f); }
 }
+#endif
+
+#if !defined(CONFIG_INSTALLER) && !defined(T7_DIAG)
+/* timing probes compiled in but disabled */
+void t7_diag_log(const char *fmt, int a, int b) { }
 #endif

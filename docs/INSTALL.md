@@ -36,6 +36,10 @@ If the camera locks up, pull the battery. It isn't harmed: take the card out and
    - **Auto ISO** with a relative recovery ISO (e.g. +3 EV). The recovery ISO follows whatever ISO Canon picks, capped at 1600. When Canon picks ISO 800 or higher (dim light), you get a normal photo, because Dual ISO would only add about 0.35 EV there. −1 EV of exposure compensation protects the highlights.
 4. Convert the CR2s with [cr2hdr](../cr2hdr/README.md).
 
+## Raw histogram
+ML menu → **Overlay**: set **Global Draw** to "ON, all modes" (the default) or "QuickReview", and turn **Histogram** on (RAW).
+With RAW image quality, a raw histogram appears during image review about a second after each shot. It shows the real sensor data: the clipping warning means the raw data really clipped, unlike Canon's JPEG-based histogram.
+
 ## Undo
 - MLinstall → **Disable Custom Boot**, and/or `set_card_bootflags.ps1 -Disable`.
 - Formatting the card removes ML.

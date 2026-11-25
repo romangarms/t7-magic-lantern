@@ -25,3 +25,8 @@ ML_SRC_EXTRA_OBJS += $(BUILD_DIR)/function_overrides.o
 include ../Makefile
 .DEFAULT_GOAL := $(BUILD_DIR)/cam_complete
 
+# Diagnostics for porting work: make T7_DIAG=1 logs property callbacks and
+# review-overlay timing to ML/LOGS (see docs/PORTING_NOTES.md)
+ifeq ($(T7_DIAG),1)
+CFLAGS += -DT7_DIAG
+endif

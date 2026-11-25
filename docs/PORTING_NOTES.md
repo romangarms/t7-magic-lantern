@@ -10,7 +10,7 @@ Booting on hardware works like it did in qemu-eos (menu screenshot in `images/ml
 - Its own tasks start, it draws on the screen with Canon's fonts, and the ML menu opens with the trash key.
 
 ### Known issues
-- **ISO/shutter tracking (fixed on `stage1-raw-review`):** the property callbacks did fire (PROPS.LOG showed PROP_ISO 0x48/0x60/0x68 for 100/800/1600), but lens.c skips them while `CONTROL_BV` is non-zero. `LVAE_STRUCT` was the 1300D's 0x3B7A4. On the 2000D it's **0x3B770**: the literal that `EP_SetControlBv` (FE364880, `strh` at +0x1C) and `EP_SetControlParam` (FE364648, +0x1E…+0x24) use. With the fix, QEMU shows `raw_shutter` following PROP_SHUTTER.
+- **ISO/shutter tracking (fixed, confirmed on the camera):** the property callbacks did fire (PROPS.LOG showed PROP_ISO 0x48/0x60/0x68 for 100/800/1600), but lens.c skips them while `CONTROL_BV` is non-zero. `LVAE_STRUCT` was the 1300D's 0x3B7A4. On the 2000D it's **0x3B770**: the literal that `EP_SetControlBv` (FE364880, `strh` at +0x1C) and `EP_SetControlParam` (FE364648, +0x1E…+0x24) use. On the camera, `raw_iso` now reads 72/96 for ISO 100/800, and `raw_shutter` follows the dial.
 - **No crash logs on hardware.** Freezes and reboots don't write `CRASH*.LOG`. The crash and assert handlers have never been confirmed on the camera.
 - **Raw video, silent pictures and other large-buffer features are off.** SRM buffers are disabled (`CONFIG_MEMORY_SRM_NOT_WORKING`), and raw is deliberately left alone because of reports of 1300D raw problems.
 - **`prop_request_change` is disabled** (`CONFIG_PROP_REQUEST_CHANGE` undefined), so ML can't change Canon settings yet. That blocks features like restoring AEB at startup.
@@ -45,20 +45,27 @@ Status: **works on the camera.** The test CR2s show alternating line pairs about
 - **Not done:** no LiveView (FRAME_*) table, so no dual ISO preview or movie. The playback fix is skipped, as on the 1100D.
 - **Module build:** modules need `docutils` for `rst2html`.
 
-### Raw photo access (stage 1 of Auto ETTR, branch `stage1-raw-review`)
+### Raw photo access and raw histogram (stage 1 of Auto ETTR) — works on the camera
 
 - **Photo raw buffer:** read from EDMAC channel 2 (`RAW_PHOTO_EDMAC` 0xC0F04208). Confirmed in ROM: the code that sets up `CCDWriteEDmacCompleteCBR` calls `RegisterEDmacCompleteCBR(2, cbr, 0)` at 0xFE3AB8D0, the same as the 5D2/600D family.
-- **Geometry, measured on the camera (RAW.LOG):**
+- **Geometry, measured on the camera:**
   - EDMAC reports 6096×4054 (the CR2 has 4051 rows).
-  - The two equal green means sit at (0,1)/(1,0) of the unshifted buffer, so it is already RGGB on even rows. The CR2 visible area being GBRG at row 36 means the buffer has an odd number of extra rows on top.
-  - skip_left 76 (as in the CR2), skip_top 40 (the first even row past the visible edge).
+  - The two equal green means sit at (0,1)/(1,0) of the unshifted buffer, so it's already RGGB on even rows. The CR2 visible area being GBRG at row 36 means the buffer has an odd number of extra rows on top.
+  - skip_left 76, skip_top 40.
   - A one-line shift (500D/1100D style) was tried first, and the Bayer means showed it was wrong.
-- **Measured levels:** black 2047, white 13,500–15,200 depending on ISO.
+- **Measured levels:** black 2047, white about 13,500 at ISO 100 and about 15,200 at ISO 800.
 - **Read-only:** this only reads hardware registers and the raw buffer. LiveView raw is off (`CONFIG_RAW_LIVEVIEW` and `CONFIG_EDMAC_RAW_SLURP` are commented out), because the LiveView raw buffer address is still a 1300D placeholder.
-- **Raw histogram:** `FEATURE_HISTOGRAM` + `FEATURE_RAW_HISTOGRAM`. On the 2000D the histogram is computed only in image review (`hist_build` returns otherwise), since the LiveView and playback YUV buffers aren't verified.
-- **Review overlays:** `FEATURE_OVERLAYS_IN_PLAYBACK_MODE` is needed for ML to draw anything in image review. Overlay → Global Draw must be "QuickReview" or "ON, all modes". The Play-mode overlay button is DISP (unverified). `DIGIC_ZEBRA_REGISTER` (0xC0F140CC), written to hide Canon's highlight warning, appears in the 2000D ROM's display register tables.
-- **Diagnostics:** `ML/LOGS/RAW.LOG` gets one entry per reviewed image, up to 200. Each entry records the EDMAC registers, raw_info geometry, black/white levels, the means of the four Bayer positions in a center block, and lens_info ISO/shutter/aperture, which also helps chase the ISO-tracking bug.
-- **Testing so far:** boots and runs in QEMU, with the menu showing "Histogram: RAW". QEMU can't capture photos, so the raw path itself needs the camera.
+- **Raw histogram in image review:** `FEATURE_HISTOGRAM`, `FEATURE_RAW_HISTOGRAM` and `FEATURE_OVERLAYS_IN_PLAYBACK_MODE`.
+  - On the 2000D the histogram is only built in QuickReview (`hist_build` returns otherwise), since the LiveView and playback YUV buffers aren't verified.
+  - Global Draw defaults to "ON, all modes". The Play-mode overlay button is DISP (unverified).
+  - `DIGIC_ZEBRA_REGISTER` (0xC0F140CC) appears in the 2000D ROM's display register tables.
+- **Image review detection:** GUI_STATE 3, the standard DryOS value, confirmed on the camera.
+- **Speed:**
+  - The histogram appears about 0.8 s after the review screen (about 2.7 s on the first shot after boot), well within a 2 s review.
+  - The histogram itself takes about 0.15 s. The raw→EV table (16384 soft-float `raw_to_ev` calls, about 0.3 s) is cached until the black or white level changes.
+  - Most of the rest is ML's deliberate 300 ms wait plus waiting for the display.
+  - An earlier build took 3+ s, almost all of it from per-shot diagnostics.
+- **Diagnostics** (`make T7_DIAG=1`): PROPS.LOG records property callbacks and ML's view of gui_state, ISO and shutter; TIMING.LOG records review-overlay timing, buffered in RAM. `-DT7_RAW_DIAG` adds RAW.LOG (geometry/Bayer per image; slow). All of these are off in normal builds.
 
 ### cr2hdr (patch `0003`)
 - Adds the 2000D / Rebel T7 / Kiss X90 color matrix to `dcraw-bridge.c`, from LibRaw.

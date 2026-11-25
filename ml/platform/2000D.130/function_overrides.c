@@ -21,3 +21,75 @@ int get_task_info_by_id(int unknown_flag, int task_id, void *task_attr)
     return _get_task_info_by_id(task->taskId, task_attr);
 }
 #endif
+
+#ifndef CONFIG_INSTALLER
+/* ---- 2000D port diagnostics: property / GUI-state log (ML/LOGS/PROPS.LOG) ----
+ * Property handlers only record into RAM; a separate task writes to the card,
+ * so Canon's PropMgr task never waits on file I/O. */
+#include <dryos.h>
+#include <property.h>
+#include <propvalues.h>
+#include <lens.h>
+#include <fio-ml.h>
+#include <timer.h>
+
+#define PLOG_N 64
+static struct { int ms; uint32_t prop; uint32_t v0; uint32_t v1; unsigned len; } plog_ring[PLOG_N];
+static volatile int plog_head = 0, plog_tail = 0;
+
+static void plog_add(uint32_t prop, uint32_t *buf, unsigned len)
+{
+    int h = plog_head;
+    int next = (h + 1) % PLOG_N;
+    if (next == plog_tail) return; /* full: drop */
+    plog_ring[h].ms = get_ms_clock();
+    plog_ring[h].prop = prop;
+    plog_ring[h].v0 = len >= 4 ? buf[0] : (len ? ((uint8_t*)buf)[0] : 0);
+    plog_ring[h].v1 = len >= 8 ? buf[1] : 0;
+    plog_ring[h].len = len;
+    plog_head = next;
+}
+
+PROP_HANDLER(PROP_GUI_STATE)   { plog_add(property, buf, len); }
+PROP_HANDLER(PROP_ISO)         { plog_add(property, buf, len); }
+PROP_HANDLER(PROP_ISO_AUTO)    { plog_add(property, buf, len); }
+PROP_HANDLER(PROP_SHUTTER)     { plog_add(property, buf, len); }
+PROP_HANDLER(PROP_APERTURE)    { plog_add(property, buf, len); }
+PROP_HANDLER(PROP_PIC_QUALITY) { plog_add(property, buf, len); }
+
+static void plog_task()
+{
+    int lines = 0;
+    int last_gs = -1, last_iso = -1, last_mode = -1;
+    msleep(3000);
+    while (lines < 600)
+    {
+        char out[1024];
+        int n = 0;
+        while (plog_tail != plog_head && n < (int)sizeof(out) - 100)
+        {
+            int t = plog_tail;
+            n += snprintf(out + n, sizeof(out) - n, "%08d prop %08x = %x %x (len %d)\n",
+                plog_ring[t].ms, (int)plog_ring[t].prop, (int)plog_ring[t].v0, (int)plog_ring[t].v1, plog_ring[t].len);
+            plog_tail = (t + 1) % PLOG_N;
+            lines++;
+        }
+        /* also sample ML's view every second, so we see it even if no handler fires */
+        int gs = gui_state, iso = lens_info.raw_iso, mode = CURRENT_GUI_MODE;
+        if (gs != last_gs || iso != last_iso || mode != last_mode)
+        {
+            n += snprintf(out + n, sizeof(out) - n, "%08d ML: gui_state=%d gui_mode=%d raw_iso=%d raw_shutter=%d QR=%d PLAY=%d picq=%x\n",
+                get_ms_clock(), gs, mode, iso, lens_info.raw_shutter, QR_MODE ? 1 : 0, PLAY_MODE ? 1 : 0, pic_quality);
+            last_gs = gs; last_iso = iso; last_mode = mode;
+            lines++;
+        }
+        if (n)
+        {
+            FILE *f = FIO_CreateFileOrAppend("ML/LOGS/PROPS.LOG");
+            if (f) { FIO_WriteFile(f, out, n); FIO_CloseFile(f); }
+        }
+        msleep(1000);
+    }
+}
+TASK_CREATE("plog_task", plog_task, 0, 0x1e, 0x1000);
+#endif

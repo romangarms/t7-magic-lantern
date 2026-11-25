@@ -36,8 +36,73 @@ index 3be5731..5133107 100755
  #define SIG_200D_101 0xf72c729a // from E0040000
  //#define SIG_500D_110 0x4c0e5a7e // from FF010000
  #define SIG_500D_111 0x44f49aef // from FF010000
+diff --git a/src/histogram.c b/src/histogram.c
+index 54a69ac..6a15ea8 100644
+--- a/src/histogram.c
++++ b/src/histogram.c
+@@ -43,9 +43,18 @@ struct Histogram histogram;
+ 
+ static void histobar_refresh();
+ 
++#ifdef CONFIG_2000D
++extern void t7_diag_log(const char *fmt, int a, int b);
++#define T7_HTIMING(what) t7_diag_log("%08d hist: " what " %d\n", get_ms_clock(), 0)
++#else
++#define T7_HTIMING(what)
++#endif
++
+ void FAST hist_build_raw()
+ {
++    T7_HTIMING("raw_update_params start");
+     if (!raw_update_params()) return;
++    T7_HTIMING("raw_update_params done");
+ 
+     memset(&histogram, 0, sizeof(histogram));
+     histogram.is_raw = 1;
+@@ -57,11 +66,20 @@ void FAST hist_build_raw()
+      * 12 stops below that: first bin (0)
+      * raw_to_ev returns 0 at white level or above,
+      * and negative floating point values below */
+-    char r2ev[16384];
+-    for (int i = 0; i < 16384; i++)
++    /* cached: 16384 soft-float raw_to_ev() calls are slow on cameras without an FPU,
++     * and the table only depends on the black and white levels */
++    static char r2ev[16384];
++    static int r2ev_black = -1, r2ev_white = -1;
++    if (r2ev_black != raw_info.black_level || r2ev_white != raw_info.white_level)
+     {
+-        r2ev[i] = COERCE((raw_to_ev(i) + 12) * (HIST_WIDTH-1) / 12, 0, HIST_WIDTH-1);
+-        qprintf("[HIST] RAW %d => %d (white=%d)\n", i, r2ev[i], raw_info.white_level);
++        for (int i = 0; i < 16384; i++)
++        {
++            r2ev[i] = COERCE((raw_to_ev(i) + 12) * (HIST_WIDTH-1) / 12, 0, HIST_WIDTH-1);
++            qprintf("[HIST] RAW %d => %d (white=%d)\n", i, r2ev[i], raw_info.white_level);
++        }
++        r2ev_black = raw_info.black_level;
++        r2ev_white = raw_info.white_level;
++        T7_HTIMING("raw->EV table rebuilt");
+     }
+ 
+     for (int i = os.y0; i < os.y_max; i += step)
+@@ -92,6 +110,8 @@ void FAST hist_build_raw()
+         }
+     }
+     
++    T7_HTIMING("pixels sampled");
++
+     /* in dark areas, spread the histogram count to show solid histogram instead of isolated bars */
+     for (int i = 0; i < 5000; i++)
+     {
+@@ -124,6 +144,7 @@ void FAST hist_build_raw()
+     }
+ 
+     histobar_refresh();
++    T7_HTIMING("histogram built");
+ }
+ 
+ MENU_UPDATE_FUNC(raw_histo_update)
 diff --git a/src/raw.c b/src/raw.c
-index a7796d0..497e121 100755
+index a7796d0..ccd7f24 100755
 --- a/src/raw.c
 +++ b/src/raw.c
 @@ -158,7 +158,7 @@ static volatile struct edmac_mmio *raw_lv_edmac = (struct edmac_mmio *)RAW_LV_ED
@@ -49,6 +114,15 @@ index a7796d0..497e121 100755
  #define RAW_PHOTO_EDMAC 0xc0f04208
  #endif
  
+@@ -189,7 +189,7 @@ static volatile struct edmac_mmio *raw_lv_edmac = (struct edmac_mmio *)RAW_LV_ED
+ 
+ 
+ #ifdef CONFIG_EDMAC_RAW_SLURP
+-static int lv_raw_type = PREFERRED_RAW_TYPE;
++static int __attribute__((unused)) lv_raw_type = PREFERRED_RAW_TYPE; /* unused without CONFIG_RAW_LIVEVIEW (2000D) */
+ #endif
+ 
+ static int lv_raw_gain = 0;
 @@ -310,7 +310,7 @@ static int get_default_white_level()
       -903, 10000,     2016, 10000,    6728, 10000
  #endif
@@ -76,15 +150,86 @@ index a7796d0..497e121 100755
          skip_top    = 28;
          skip_left   = zoom ? 0 : 154;
          skip_right  = zoom ? 0 : 4;
-@@ -1147,7 +1147,7 @@ int raw_update_params_work()
-         height--;
-         #endif
- 
--        #if defined(CONFIG_550D) || defined(CONFIG_60D) || defined(CONFIG_600D) || defined(CONFIG_1300D)
-+        #if defined(CONFIG_550D) || defined(CONFIG_60D) || defined(CONFIG_600D) || (defined(CONFIG_1300D) || defined(CONFIG_2000D))
-         skip_left = 142;
+@@ -1152,6 +1152,17 @@ int raw_update_params_work()
          skip_top = 52;
          #endif
+ 
++        #ifdef CONFIG_2000D
++        /* Measured on the camera (RAW.LOG): EDMAC gives 6096 x 4054, and the two equal
++         * green means are at (0,1)/(1,0) of the buffer without any line shift, i.e. the
++         * in-memory buffer is already RGGB on even rows. It has an odd number of extra
++         * rows above the CR2's data (CR2: 4051 rows, visible from row 36, GBRG), so the
++         * visible area starts at buffer row 37 or 39; 40 is the next even (R/G) row.
++         * Left edge matches the CR2 (76). */
++        skip_left = 76;
++        skip_top = 40;
++        #endif
++
+         #ifdef CONFIG_1100D
+         skip_top = 16;
+         skip_left = 62;
+@@ -1436,6 +1447,51 @@ int raw_update_params_work()
+     return 1;
+ }
+ 
++#if defined(CONFIG_2000D) && defined(T7_RAW_DIAG)
++/* 2000D port: read-only diagnostics for the photo raw buffer (ML/LOGS/RAW.LOG) */
++static void raw_diag_log_2000d(int ok)
++{
++    static int lines = 0;
++    static uint32_t last_sig = 0;
++    if (lines > 200 || !QR_MODE) return;
++
++    uint32_t edmac_addr = shamem_read(RAW_PHOTO_EDMAC);
++    uint32_t edmac_n    = shamem_read(RAW_PHOTO_EDMAC + 4);
++    uint32_t edmac_b    = shamem_read(RAW_PHOTO_EDMAC + 8);
++    uint32_t sig = edmac_addr ^ (ok ? (uint32_t)raw_get_pixel(raw_info.width/2, raw_info.height/2) << 16 : 0xDEAD);
++    if (sig == last_sig) return;
++    last_sig = sig;
++
++    char buf[512];
++    int n = snprintf(buf, sizeof(buf),
++        "%08d ok=%d gui_state=%d picq=%x iso=%d shutter=%d aperture=%d | edmac addr=%x N=%x B=%x\n",
++        get_ms_clock(), ok, gui_state, pic_quality, lens_info.raw_iso, lens_info.raw_shutter, lens_info.raw_aperture,
++        (int)edmac_addr, (int)edmac_n, (int)edmac_b);
++    if (ok)
++    {
++        /* means of the four Bayer positions over a 512x512 center block: ML reads (even,even) as red */
++        int cx = (raw_info.active_area.x1 + raw_info.active_area.x2) / 2 & ~1;
++        int cy = (raw_info.active_area.y1 + raw_info.active_area.y2) / 2 & ~1;
++        int64_t sum[4] = {0,0,0,0};
++        for (int y = cy - 256; y < cy + 256; y += 2)
++            for (int x = cx - 256; x < cx + 256; x += 2)
++            {
++                sum[0] += raw_get_pixel(x, y);     sum[1] += raw_get_pixel(x+1, y);
++                sum[2] += raw_get_pixel(x, y+1);   sum[3] += raw_get_pixel(x+1, y+1);
++            }
++        int cnt = 256*256;
++        n += snprintf(buf + n, sizeof(buf) - n,
++            "  buf=%x %dx%d pitch=%d active=(%d,%d)-(%d,%d) black=%d white=%d dr=%d bayer[RG/GB means]=%d %d %d %d\n",
++            (int)raw_info.buffer, raw_info.width, raw_info.height, raw_info.pitch,
++            raw_info.active_area.x1, raw_info.active_area.y1, raw_info.active_area.x2, raw_info.active_area.y2,
++            raw_info.black_level, raw_info.white_level, raw_info.dynamic_range,
++            (int)(sum[0]/cnt), (int)(sum[1]/cnt), (int)(sum[2]/cnt), (int)(sum[3]/cnt));
++    }
++    FILE *f = FIO_CreateFileOrAppend("ML/LOGS/RAW.LOG");
++    if (f) { FIO_WriteFile(f, buf, n); FIO_CloseFile(f); lines++; }
++}
++#endif
++
+ static int raw_update_params_once()
+ {
+     get_yuv422_vram();  /* refresh VRAM parameters */
+@@ -1445,6 +1501,9 @@ static int raw_update_params_once()
+     ans = raw_update_params_work();
+     if (ans)
+         module_exec_cbr(CBR_RAW_INFO_UPDATE);
++    #if defined(CONFIG_2000D) && defined(T7_RAW_DIAG)
++    raw_diag_log_2000d(ans);   /* geometry/Bayer diagnostics, done; enable with -DT7_RAW_DIAG */
++    #endif
+     give_semaphore(raw_sem);
+     return ans;
+ }
 diff --git a/src/tasks.h b/src/tasks.h
 index 65edb58..ea4ed8e 100644
 --- a/src/tasks.h
@@ -98,3 +243,73 @@ index 65edb58..ea4ed8e 100644
  // Originally we thought this was split based on Digic version,
  // more likely it is DryOS version based, and modern D45 cams
  // have this API too.
+diff --git a/src/zebra.c b/src/zebra.c
+index 31fd932..b4d1432 100644
+--- a/src/zebra.c
++++ b/src/zebra.c
+@@ -530,6 +530,11 @@ static inline void waveform_add_pixel(int x, int Y)
+ static void
+ hist_build()
+ {
++    #ifdef CONFIG_2000D
++    /* 2000D port: histogram only in image review, from the raw buffer;
++     * LiveView / playback YUV buffers aren't verified on this camera yet */
++    if (!QR_MODE) return;
++    #endif
+     struct vram_info * lv = get_yuv422_vram();
+     uint32_t* buf = (uint32_t*)lv->vram;
+     if (!buf) return;
+@@ -545,6 +550,9 @@ hist_build()
+     }
+     #endif
+     
++    #ifndef FEATURE_VECTORSCOPE
++    const int vectorscope_draw = 0; /* histogram without vectorscope (2000D) */
++    #endif
+     #ifdef FEATURE_VECTORSCOPE
+     int vectorscope_draw = vectorscope_should_draw();
+     
+@@ -3625,9 +3633,17 @@ int zebra_should_run()
+ 
+ #ifdef FEATURE_OVERLAYS_IN_PLAYBACK_MODE
+ static int overlays_playback_running = 0;
++#ifdef CONFIG_2000D
++extern void t7_diag_log(const char *fmt, int a, int b);
++#define T7_TIMING(what) t7_diag_log("%08d overlays: " what " (gui_state %d)\n", get_ms_clock(), gui_state)
++#else
++#define T7_TIMING(what)
++#endif
++
+ static void draw_overlays_playback()
+ {
+     overlays_playback_running = 1;
++    T7_TIMING("task start");
+ 
+     if (!PLAY_OR_QR_MODE)
+     {
+@@ -3649,6 +3665,7 @@ static void draw_overlays_playback()
+         return;
+     }
+     if (QR_MODE) msleep(300);
++    T7_TIMING("waits done");
+ 
+     get_yuv422_vram(); // just to refresh VRAM params
+ 
+@@ -3680,7 +3697,9 @@ BMP_LOCK(
+         spotmeter_step();
+     #endif
+ 
++    T7_TIMING("drawing histogram");
+     draw_histogram_and_waveform(1);
++    T7_TIMING("histogram drawn");
+ 
+     #ifdef FEATURE_FALSE_COLOR
+     if (falsecolor_draw) 
+@@ -3700,6 +3719,7 @@ BMP_LOCK(
+     sync_caches(); // to avoid display artifacts
+ 
+     info_led_off();
++    T7_TIMING("all overlays done");
+     overlays_playback_running = 0;
+ }
+ #endif

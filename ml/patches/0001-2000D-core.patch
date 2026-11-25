@@ -37,7 +37,7 @@ index 3be5731..5133107 100755
  //#define SIG_500D_110 0x4c0e5a7e // from FF010000
  #define SIG_500D_111 0x44f49aef // from FF010000
 diff --git a/src/raw.c b/src/raw.c
-index a7796d0..6fb81ac 100755
+index a7796d0..2be1202 100755
 --- a/src/raw.c
 +++ b/src/raw.c
 @@ -158,7 +158,7 @@ static volatile struct edmac_mmio *raw_lv_edmac = (struct edmac_mmio *)RAW_LV_ED
@@ -90,14 +90,14 @@ index a7796d0..6fb81ac 100755
          #endif
  
 +        #ifdef CONFIG_2000D
-+        /* From the CR2s (LibRaw): 6096x4051 sensor, visible area at left 76 / top 36.
-+         * The sensor starts on a G/B row (CR2 visible area is GBRG), but ML assumes R/G
-+         * on even rows, so skip one line, as on 500D / 1100D.  Visible area then starts
-+         * at row 35 (G/B); use 36 (R/G) to keep the offset even. */
++        /* Measured on the camera (RAW.LOG): EDMAC gives 6096 x 4054, and the two equal
++         * green means are at (0,1)/(1,0) of the buffer without any line shift, i.e. the
++         * in-memory buffer is already RGGB on even rows. It has an odd number of extra
++         * rows above the CR2's data (CR2: 4051 rows, visible from row 36, GBRG), so the
++         * visible area starts at buffer row 37 or 39; 40 is the next even (R/G) row.
++         * Left edge matches the CR2 (76). */
 +        skip_left = 76;
-+        skip_top = 36;
-+        raw_info.buffer += width * 14/8;
-+        height--;
++        skip_top = 40;
 +        #endif
 +
          #ifdef CONFIG_1100D

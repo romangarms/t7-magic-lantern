@@ -224,7 +224,7 @@
 #define WINSYS_BMP_DIRTY_BIT_NEG MEM(0x3DBAC + 0x2C) // see http://magiclantern.wikia.com/wiki/VRAM/BMP
 
 // manual exposure overrides
-#define LVAE_STRUCT 0x3B7A4
+#define LVAE_STRUCT 0x3B770 // 2000D: literal used by EP_SetControlBv (FE364880, strh +0x1c) and EP_SetControlParam (FE364648); 1300D was 0x3B7A4
 #define CONTROL_BV (*(uint16_t *)(LVAE_STRUCT + 0x1c)) // EP_SetControlBv
 #define CONTROL_BV_TV (*(uint16_t *)(LVAE_STRUCT + 0x1e)) // EP_SetControlParam
 #define CONTROL_BV_AV (*(uint16_t *)(LVAE_STRUCT + 0x20))

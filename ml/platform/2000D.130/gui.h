@@ -59,4 +59,7 @@
 #define GMT_GUICMD_OPEN_SLOT_COVER 0x55
 #define GMT_GUICMD_LOCK_OFF 0x53
 
+#define BTN_ZEBRAS_FOR_PLAYBACK BGMT_PRESS_DISP // button that shows ML overlays in Play mode (unverified on 2000D)
+#define BTN_ZEBRAS_FOR_PLAYBACK_NAME "DISP"
+
 #endif

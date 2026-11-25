@@ -53,6 +53,7 @@ Status: **works on the camera.** The test CR2s show alternating line pairs about
   - The sensor starts on a G/B row, but ML reads even rows as R/G. So the buffer skips one line (as on the 500D/1100D), and skip_top is 36.
 - **Read-only:** this only reads hardware registers and the raw buffer. LiveView raw is off (`CONFIG_RAW_LIVEVIEW` and `CONFIG_EDMAC_RAW_SLURP` are commented out), because the LiveView raw buffer address is still a 1300D placeholder.
 - **Raw histogram:** `FEATURE_HISTOGRAM` + `FEATURE_RAW_HISTOGRAM`. On the 2000D the histogram is computed only in image review (`hist_build` returns otherwise), since the LiveView and playback YUV buffers aren't verified.
+- **Review overlays:** `FEATURE_OVERLAYS_IN_PLAYBACK_MODE` is needed for ML to draw anything in image review. Overlay → Global Draw must be "QuickReview" or "ON, all modes". The Play-mode overlay button is DISP (unverified). `DIGIC_ZEBRA_REGISTER` (0xC0F140CC), written to hide Canon's highlight warning, appears in the 2000D ROM's display register tables.
 - **Diagnostics:** `ML/LOGS/RAW.LOG` gets one entry per reviewed image, up to 200. Each entry records the EDMAC registers, raw_info geometry, black/white levels, the means of the four Bayer positions in a center block, and lens_info ISO/shutter/aperture, which also helps chase the ISO-tracking bug.
 - **Testing so far:** boots and runs in QEMU, with the menu showing "Histogram: RAW". QEMU can't capture photos, so the raw path itself needs the camera.
 

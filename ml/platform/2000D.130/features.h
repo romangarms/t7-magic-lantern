@@ -33,3 +33,5 @@
 // Groundwork for Auto ETTR. LiveView raw is off (see internals.h).
 #define FEATURE_HISTOGRAM
 #define FEATURE_RAW_HISTOGRAM
+// Draw ML overlays (histogram) in image review: Overlay > Global Draw > "ON, all modes"
+#define FEATURE_OVERLAYS_IN_PLAYBACK_MODE

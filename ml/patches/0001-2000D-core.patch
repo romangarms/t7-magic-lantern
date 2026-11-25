@@ -37,10 +37,29 @@ index 3be5731..5133107 100755
  //#define SIG_500D_110 0x4c0e5a7e // from FF010000
  #define SIG_500D_111 0x44f49aef // from FF010000
 diff --git a/src/histogram.c b/src/histogram.c
-index 54a69ac..b2afcbe 100644
+index 54a69ac..6a15ea8 100644
 --- a/src/histogram.c
 +++ b/src/histogram.c
-@@ -57,11 +57,19 @@ void FAST hist_build_raw()
+@@ -43,9 +43,18 @@ struct Histogram histogram;
+ 
+ static void histobar_refresh();
+ 
++#ifdef CONFIG_2000D
++extern void t7_diag_log(const char *fmt, int a, int b);
++#define T7_HTIMING(what) t7_diag_log("%08d hist: " what " %d\n", get_ms_clock(), 0)
++#else
++#define T7_HTIMING(what)
++#endif
++
+ void FAST hist_build_raw()
+ {
++    T7_HTIMING("raw_update_params start");
+     if (!raw_update_params()) return;
++    T7_HTIMING("raw_update_params done");
+ 
+     memset(&histogram, 0, sizeof(histogram));
+     histogram.is_raw = 1;
+@@ -57,11 +66,20 @@ void FAST hist_build_raw()
       * 12 stops below that: first bin (0)
       * raw_to_ev returns 0 at white level or above,
       * and negative floating point values below */
@@ -61,11 +80,29 @@ index 54a69ac..b2afcbe 100644
 +        }
 +        r2ev_black = raw_info.black_level;
 +        r2ev_white = raw_info.white_level;
++        T7_HTIMING("raw->EV table rebuilt");
      }
  
      for (int i = os.y0; i < os.y_max; i += step)
+@@ -92,6 +110,8 @@ void FAST hist_build_raw()
+         }
+     }
+     
++    T7_HTIMING("pixels sampled");
++
+     /* in dark areas, spread the histogram count to show solid histogram instead of isolated bars */
+     for (int i = 0; i < 5000; i++)
+     {
+@@ -124,6 +144,7 @@ void FAST hist_build_raw()
+     }
+ 
+     histobar_refresh();
++    T7_HTIMING("histogram built");
+ }
+ 
+ MENU_UPDATE_FUNC(raw_histo_update)
 diff --git a/src/raw.c b/src/raw.c
-index a7796d0..2be1202 100755
+index a7796d0..ccd7f24 100755
 --- a/src/raw.c
 +++ b/src/raw.c
 @@ -158,7 +158,7 @@ static volatile struct edmac_mmio *raw_lv_edmac = (struct edmac_mmio *)RAW_LV_ED
@@ -135,7 +172,7 @@ index a7796d0..2be1202 100755
      return 1;
  }
  
-+#ifdef CONFIG_2000D
++#if defined(CONFIG_2000D) && defined(T7_RAW_DIAG)
 +/* 2000D port: read-only diagnostics for the photo raw buffer (ML/LOGS/RAW.LOG) */
 +static void raw_diag_log_2000d(int ok)
 +{
@@ -187,8 +224,8 @@ index a7796d0..2be1202 100755
      ans = raw_update_params_work();
      if (ans)
          module_exec_cbr(CBR_RAW_INFO_UPDATE);
-+    #ifdef CONFIG_2000D
-+    raw_diag_log_2000d(ans);
++    #if defined(CONFIG_2000D) && defined(T7_RAW_DIAG)
++    raw_diag_log_2000d(ans);   /* geometry/Bayer diagnostics, done; enable with -DT7_RAW_DIAG */
 +    #endif
      give_semaphore(raw_sem);
      return ans;

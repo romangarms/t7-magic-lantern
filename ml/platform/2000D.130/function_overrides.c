@@ -57,6 +57,7 @@ PROP_HANDLER(PROP_SHUTTER)     { plog_add(property, buf, len); }
 PROP_HANDLER(PROP_APERTURE)    { plog_add(property, buf, len); }
 PROP_HANDLER(PROP_PIC_QUALITY) { plog_add(property, buf, len); }
 
+static void t7_timing_flush();
 static void plog_task()
 {
     int lines = 0;
@@ -88,19 +89,34 @@ static void plog_task()
             FILE *f = FIO_CreateFileOrAppend("ML/LOGS/PROPS.LOG");
             if (f) { FIO_WriteFile(f, out, n); FIO_CloseFile(f); }
         }
+        t7_timing_flush();
         msleep(1000);
     }
 }
 TASK_CREATE("plog_task", plog_task, 0, 0x1e, 0x1000);
 
-/* timing probes from other ML tasks (not PropMgr): append one line to ML/LOGS/TIMING.LOG */
+/* timing probes: collected in RAM (cheap, no card I/O in the measured code),
+ * written to ML/LOGS/TIMING.LOG by plog_task once a second */
+static char t7_tbuf[2048];
+static volatile int t7_tlen = 0;
 void t7_diag_log(const char *fmt, int a, int b)
 {
-    static int lines = 0;
-    if (lines++ > 300) return;
-    char buf[160];
-    int n = snprintf(buf, sizeof(buf), fmt, a, b);
+    char line[120];
+    int n = snprintf(line, sizeof(line), fmt, a, b);
+    int old = cli();
+    if (t7_tlen + n < (int)sizeof(t7_tbuf)) { memcpy(t7_tbuf + t7_tlen, line, n); t7_tlen += n; }
+    sei(old);
+}
+static void t7_timing_flush()
+{
+    static char out[2048];
+    int old = cli();
+    int n = t7_tlen;
+    memcpy(out, t7_tbuf, n);
+    t7_tlen = 0;
+    sei(old);
+    if (!n) return;
     FILE *f = FIO_CreateFileOrAppend("ML/LOGS/TIMING.LOG");
-    if (f) { FIO_WriteFile(f, buf, n); FIO_CloseFile(f); }
+    if (f) { FIO_WriteFile(f, out, n); FIO_CloseFile(f); }
 }
 #endif

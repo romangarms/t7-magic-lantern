@@ -126,3 +126,9 @@ static void t7_timing_flush()
 /* timing probes compiled in but disabled */
 void t7_diag_log(const char *fmt, int a, int b) { }
 #endif
+
+#ifndef CONFIG_INSTALLER
+/* Expo menu (FEATURE_EXPO_ISO) references bv_auto, which lives with
+ * FEATURE_EXPO_OVERRIDE (not enabled on 2000D): expo override stays off. */
+int __attribute__((weak)) bv_auto = 0;
+#endif

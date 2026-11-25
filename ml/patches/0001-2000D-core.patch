@@ -101,6 +101,81 @@ index 54a69ac..6a15ea8 100644
  }
  
  MENU_UPDATE_FUNC(raw_histo_update)
+diff --git a/src/property.c b/src/property.c
+index 97bafab..cb1433a 100755
+--- a/src/property.c
++++ b/src/property.c
+@@ -317,6 +317,31 @@ static int is_prop_allowed(uint32_t property)
+     }
+     return 0;
+ }
++#elif defined(CONFIG_2000D)
++/* 2000D port: ML may only change these Canon settings, with sane raw values.
++ * Everything else ML might try to write is refused (and logged with T7_DIAG). */
++static int is_prop_allowed_2000d(uint32_t property, const void* addr, size_t len)
++{
++    uint32_t v = (len >= 4) ? *(const uint32_t*)addr : (len == 2 ? *(const uint16_t*)addr : *(const uint8_t*)addr);
++    /* Canon's own values are whole, 1/3 or 1/2 stops: raw % 8 in {0, 3, 4, 5}.
++     * ML's "fine-tune" 1/8-stop values (e.g. shutter 0x46/0x47) are accepted by
++     * the firmware but Canon's UI can't show them - QEMU: blank shutter field.
++     * Don't let those get saved into the camera's settings. */
++    int r = v % 8;
++    int canon_step = (r == 0 || r == 3 || r == 4 || r == 5);
++    switch (property)
++    {
++        case PROP_SHUTTER:      /* 30" (0x10) ... 1/4000 (0xA0); 0x0C = BULB */
++            return (v == 0x0C) || (v >= 0x10 && v <= 0xA0 && canon_step);
++        case PROP_ISO:          /* 0 = Auto, 100 (0x48) ... 6400 (0x78), H 12800 (0x80) */
++            return (v == 0) || (v >= 0x48 && v <= 0x80 && canon_step);
++        case PROP_APERTURE:     /* f/1.0 (0x08) ... f/91 (0x70) */
++            return (v >= 0x08 && v <= 0x70 && canon_step);
++    }
++    /* everything else is refused, e.g. lens.c's PROP_LV_LENS poll (0x80050000)
++     * that pokes the MPU for lens data outside LiveView */
++    return 0;
++}
+ #else
+ static int is_prop_allowed(uint32_t property)
+ {
+@@ -396,6 +421,26 @@ ok:
+     (void)0;
+     //~ printf("prop:%x data:%x len:%x\n", property, MEM(addr), len);
+ 
++    #ifdef CONFIG_2000D
++    if (!is_prop_allowed_2000d(property, addr, len))
++    {
++        #ifdef T7_DIAG
++        if (property != PROP_LV_LENS)
++        {
++            extern void t7_diag_log(const char *fmt, int a, int b);
++            t7_diag_log("prop_request_change DENIED prop=%x value=%x\n", property, len >= 4 ? *(const uint32_t*)addr : 0);
++        }
++        #endif
++        return;
++    }
++    #ifdef T7_DIAG
++    {
++        extern void t7_diag_log(const char *fmt, int a, int b);
++        t7_diag_log("prop_request_change prop=%x value=%x\n", property, len >= 4 ? *(const uint32_t*)addr : 0);
++    }
++    #endif
++    #endif
++
+     #ifdef CONFIG_DIGIC_678X
+     if (is_prop_allowed(property))
+     {
+@@ -418,7 +463,11 @@ ok:
+ 
+ int prop_request_change_wait(unsigned property, const void* addr, size_t len, int timeout)
+ {
++    #ifdef CONFIG_2000D
++    if (!is_prop_allowed_2000d(property, addr, len))
++    #else
+     if (!is_prop_allowed(property))
++    #endif
+         return 0; // avoid timing out if this property cannot be changed
+ 
+     prop_reset_ack(property);
 diff --git a/src/raw.c b/src/raw.c
 index a7796d0..ccd7f24 100755
 --- a/src/raw.c

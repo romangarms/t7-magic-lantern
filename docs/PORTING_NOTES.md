@@ -67,6 +67,20 @@ Status: **works on the camera.** The test CR2s show alternating line pairs about
   - An earlier build took 3+ s, almost all of it from per-shot diagnostics.
 - **Diagnostics** (`make T7_DIAG=1`): PROPS.LOG records property callbacks and ML's view of gui_state, ISO and shutter; TIMING.LOG records review-overlay timing, buffered in RAM. `-DT7_RAW_DIAG` adds RAW.LOG (geometry/Bayer per image; slow). All of these are off in normal builds.
 
+### Changing Canon settings (stage 2, branch `stage2-settings`)
+
+- **`_prop_request_change` (FE10BE40) is VERIFIED.** It asserts `pRequestChange` in `./Multicast/PropertyMgr.c`, allocates len+8 bytes, copies the value, and posts message 6 to the property manager.
+- **`CONFIG_PROP_REQUEST_CHANGE` is on, guarded by `is_prop_allowed_2000d()` in property.c:**
+  - **Allowed:** PROP_SHUTTER, PROP_ISO and PROP_APERTURE only. Everything else is refused, both in `prop_request_change` and in `prop_request_change_wait` (so nothing waits on a refused change).
+  - **Ranges:** shutter 0x10–0xA0 or BULB 0x0C; ISO 0 (Auto) or 0x48–0x80; aperture 0x08–0x70.
+  - **Canon steps only:** raw % 8 must be in {0, 3, 4, 5}, i.e. whole, 1/3 or 1/2 stops. In QEMU, ML's 1/8-stop "fine-tune" shutter values (0x46/0x47) were accepted by Canon but left its shutter display blank, so they're refused here and the menu steps to the next standard value.
+  - **Already refused in practice:** `lens.c` polls PROP_LV_LENS (0x80050000) to get lens data from the MPU outside LiveView. That's normal on DIGIC 4/5 but not needed yet.
+- **Expo menu:** `FEATURE_EXPO_ISO`, `FEATURE_EXPO_SHUTTER` and `FEATURE_EXPO_APERTURE` are on for testing. `bv_auto` is a weak stub, since expo override is off.
+- **QEMU:**
+  - ISO Auto→100→160→200, shutter 0.3"→1/4→1/5 and aperture →f/4→f/4.5 all set from ML.
+  - Canon's own screen showed each value, and the PROPS.LOG property echoes match the requests.
+  - QEMU's MPU replies are borrowed from the 600D, and QEMU doesn't model saving settings to flash at power-off, so the camera test is the real check.
+
 ### cr2hdr (patch `0003`)
 - Adds the 2000D / Rebel T7 / Kiss X90 color matrix to `dcraw-bridge.c`, from LibRaw.
 - **64-bit host fix:** `chdk-dng.c` stored pointers in a 32-bit field. Upstream builds with `-m32`; this makes native 64-bit builds work. `compiler.h` skips the camera-only struct size checks when `CR2HDR_HOST64` is defined.

@@ -260,7 +260,7 @@ NSTUB(    0x75d0,  msg_queue_receive)  // kernel code, same address as 1300D
 
 /** Properties **/
 NSTUB(0xFE10C5DC, _prop_cleanup)  // likely: 6 neighbours share +0x2c (1300D 0xfe10c5b0)
-NSTUB(0xFE10BE40, _prop_request_change)  // likely: 9 neighbours share +0x2c (1300D 0xfe10be14)
+NSTUB(0xFE10BE40, _prop_request_change)  // VERIFIED: ./Multicast/PropertyMgr.c assert "pRequestChange"; allocs len+8, copies value, posts msg 6 to PropMgr (1300D 0xfe10be14, +0x2c)
 NSTUB(0xFE10C434,  prop_deliver)  // likely: 8 neighbours share +0x2c (1300D 0xfe10c408)
 NSTUB(0xFE10C4BC,  prop_register_slave)  // likely: 7 neighbours share +0x2c (1300D 0xfe10c490)
 // NSTUB(    ???,  prop_unregister_slave)                   /* present on 7D.203 */

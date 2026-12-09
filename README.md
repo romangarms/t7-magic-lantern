@@ -40,7 +40,5 @@ Nothing from Canon's ROM is in this repo. It's copyrighted. The emulator and the
 ## Credits and disclosure
 Built on the work of the Magic Lantern developers, especially the 1300D port and qemu-eos.
 
-Magic Lantern's `LLM_POLICY.md` asks contributors to disclose LLM involvement and won't accept large amounts of LLM-generated code. Keep that in mind before you send any of this upstream.
-
 ## License
 GPL-2.0, the same as Magic Lantern. See `LICENSE`.

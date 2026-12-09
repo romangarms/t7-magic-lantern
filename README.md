@@ -6,7 +6,8 @@ An unofficial port of [Magic Lantern](https://github.com/reticulatedpines/magicl
 
 ## What works
 - **Boots on the real camera.** The ML menu opens with the trash key, and modules load.
-- **Dual ISO** in photo mode, confirmed on hardware. It works with a fixed ISO or with Auto ISO (relative recovery ISO, capped at 1600).
+- **Module Support** Dual ISO + any module you want to add yourself.
+- **Dual ISO** in photo mode, confirmed on hardware. It works with a fixed ISO or with Auto ISO (relative recovery ISO, capped at 1600). Tweaked for the T7 hardware.
 - **Raw histogram in image review**, read from the actual raw data. It's the first step towards Auto ETTR.
 - **ISO and shutter tracking** in ML (it was broken by a 1300D address).
 - **cr2hdr** merges dual ISO CR2s into DNGs. It's patched for the T7 color matrix and native 64-bit builds, and runs on Windows through WSL by drag-and-drop.

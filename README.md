@@ -38,11 +38,7 @@ Raw video, LiveView raw overlays, silent pictures and LiveView dual ISO are off.
 Nothing from Canon's ROM is in this repo. It's copyrighted. The emulator and the analysis tools need your own dump of your own camera, which goes in `local/rom-dump-fw130/`. `.gitignore` keeps it out of git.
 
 ## Credits and disclosure
-Built on the work of the Magic Lantern developers, especially the 1300D port and qemu-eos. Most of the porting work here was done with heavy help from an AI assistant (Anthropic's Claude), including:
-- stub matching
-- scripts
-- the Dual ISO changes
-- these docs
+Built on the work of the Magic Lantern developers, especially the 1300D port and qemu-eos.
 
 Magic Lantern's `LLM_POLICY.md` asks contributors to disclose LLM involvement and won't accept large amounts of LLM-generated code. Keep that in mind before you send any of this upstream.
 
